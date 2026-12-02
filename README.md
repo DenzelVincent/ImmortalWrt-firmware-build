@@ -53,7 +53,7 @@ HG5382A 由本仓库增量补开（`device_label` 与 upload 步骤已登记）�
 AN7583 那行只说明 PonWrt 平台支持该设备，本分支不含 AN7583 编译目标（`configs/an7583.config` 仅作参考）。
 
 设备级软件包差异写在 `CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_<设备>` 里，不改全局 `=y`；
-各设备的启用与拉回字符串都放在本仓库增量中（基线只保留 XG-040G-MD 的启用）。原因是 `CONFIG_TARGET_PER_DEVICE_ROOTFS` 的基础层装着**所有**
+两台设备的启用与拉回字符串都显式写在增量顶部（基线默认只开 XG-040G-MD）。原因是 `CONFIG_TARGET_PER_DEVICE_ROOTFS` 的基础层装着**所有**
 `=y` 包，每台设备都先拿到这一层，设备层只做加减；`=m` 的包编出来但不进基础层，只有某台设备的包列表拉它才装。
 HG5382A 无 USB 口，所以存储类 app（`luci-app-samba4` / `luci-app-diskman` / `luci-app-hd-idle` 及各自语言包）
 全局降 `=m`，只由 Nokia 那个 profile 的包列表拉回；依赖闭包由设备层 `apk add` 从本地完整包仓库自动补齐，
