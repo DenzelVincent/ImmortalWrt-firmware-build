@@ -20,7 +20,7 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 
 | 工作流 | 目标设备 | 源码分支 (`REPO_BRANCH`) | 个性化增量 (`CONFIG_FILE`) | 缓存前缀 (`CONFIG_NAME`) | Profile (`SUBTARGET`) |
 | --- | --- | --- | --- | --- | --- |
-| `build-an7581-immortalwrt.yml` | Nokia XG-040G-MD（HG5382A 暂停） | `master` | `an7581.config` | `an7581` | `an7581` |
+| `build-an7581-immortalwrt.yml` | Nokia XG-040G-MD + FiberHome HG5382A | `master` | `an7581.config` | `an7581` | `an7581` |
 
 > `REPO_BRANCH` 指向 PonWrt 源码仓库的分支（当前为 `master`）。源码分支写死在工作流的 `env` 段，不由本仓库分支名推导。
 >
@@ -30,8 +30,8 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 > 同一目标还有一个 `publish-feed-repos.yml`（只编 app 并发布自建源，不产镜像），它的
 > `REPO_BRANCH` / `CONFIG_FILE` / `CONFIG_NAME` 与上表逐字相同，才共用得上同一份缓存、同一份包选中集合。
 >
-> 配置分两层：源码仓库根 `an7581.config` 是能力基线（平台/设备/驱动/基础服务），本仓库同名文件只放个性化增量；
-> 工作流用源码树的 `scripts/kconfig.pl +` 合并两份再 `make defconfig`，缓存 key 同时哈希两份配置。
+> 配置分两层：源码仓库根 `an7581.config` 是能力基线（平台/设备/驱动/基础服务），本仓库同名文件只放个性化增量
+> （含云编译追加开启的设备）；工作流用源码树的 `scripts/kconfig.pl +` 合并两份再 `make defconfig`，缓存 key 同时哈希两份配置。
 
 ## 支持设备
 
@@ -48,12 +48,12 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 | AN7581 | ZNXT ZN515XG-D | `znxt_zn515xg-d` | `reservearea` |
 | AN7583 | Nokia XG-040G-MF | `nokia_xg-040g-mf`、`nokia_xg-040g-mf-ubi` | `bosa`、`ri` |
 
-当前云编译只选中 `nokia_xg-040g-md-ubi`；`fiberhome_hg5382a` profile 在源码基线里暂停（注释保留，恢复时勾回，
-工作流的 `device_label` 与 upload 步骤仍登记着它）。上表是平台支持的完整设备清单：
+云编译配置开启 `nokia_xg-040g-md-ubi` 与 `fiberhome_hg5382a` 两台设备：基线只开 XG-040G-MD，
+HG5382A 由本仓库增量补开（`device_label` 与 upload 步骤已登记）。上表是平台支持的完整设备清单：
 AN7583 那行只说明 PonWrt 平台支持该设备，本分支不含 AN7583 编译目标（`configs/an7583.config` 仅作参考）。
 
 设备级软件包差异写在 `CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_<设备>` 里，不改全局 `=y`；
-当前该字符串（存储类 app）放在本仓库增量中。原因是 `CONFIG_TARGET_PER_DEVICE_ROOTFS` 的基础层装着**所有**
+各设备的启用与拉回字符串都放在本仓库增量中（基线只保留 XG-040G-MD 的启用）。原因是 `CONFIG_TARGET_PER_DEVICE_ROOTFS` 的基础层装着**所有**
 `=y` 包，每台设备都先拿到这一层，设备层只做加减；`=m` 的包编出来但不进基础层，只有某台设备的包列表拉它才装。
 HG5382A 无 USB 口，所以存储类 app（`luci-app-samba4` / `luci-app-diskman` / `luci-app-hd-idle` 及各自语言包）
 全局降 `=m`，只由 Nokia 那个 profile 的包列表拉回；依赖闭包由设备层 `apk add` 从本地完整包仓库自动补齐，
@@ -423,7 +423,7 @@ commit sha 写进 `add-feed-sources.sh` 的 pin 并提交 → 再跑这条工作
 
 - 配置分两层：个性化 app 与设备拉回字符串改本仓库的 `an7581.config` 增量；平台/设备/驱动/基础服务改源码仓库根的同名基线。`configs/` 下的参考配置改了不影响云编译，工作流不读它
 - 只给某台设备加减个性化包，改增量里的 `CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_<设备>`，别动全局 `=y`（基础层每台设备都会拿到，详见上方"支持设备"）
-- 新增同平台设备：源码基线里打开 `CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_<设备>=y`（需要预装个性化 app 时再到增量里补它的 `CONFIG_TARGET_DEVICE_PACKAGES_...`），到 `organize-firmware.sh` 的 `device_label` 补一行产物名映射，再到 build job 末尾补一条 `Upload firmware <设备>` 步骤（artifact 清单静态登记，不能随设备清单自动增长）
+- 新增同平台设备：在增量里补 `CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_<设备>=y`（源码基线仍只保留 XG-040G-MD；需要预装个性化 app 时再补它的 `CONFIG_TARGET_DEVICE_PACKAGES_...`），到 `organize-firmware.sh` 的 `device_label` 补一行产物名映射，再到 build job 末尾补一条 `Upload firmware <设备>` 步骤（artifact 清单静态登记，不能随设备清单自动增长）
 - 改默认 IP、DHCP 等参数改 `set-firmware-defaults.sh`，注意它对所有产出生效
 - 要修 feed 包源码里的上游缺陷（不是出厂值，是 LuCI 页面行为本身）改 `patch-feed-packages.sh`，两个工作流都会跑它
 - 换源码分支只改对应工作流 `env` 段的 `REPO_BRANCH`，本仓库的分支名不参与推导
