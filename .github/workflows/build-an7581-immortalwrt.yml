@@ -1,6 +1,6 @@
 # ============================================================
 # ImmortalWrt 固件编译工作流 (AN7581 XGS-PON)
-# 目标设备: Nokia XG-040G-MD + FiberHome HG5382A (Airoha AN7581)
+# 目标设备: Nokia XG-040G-MD (Airoha AN7581); HG5382A profile 暂停, 恢复时只改配置勾回
 # 源码来源: https://github.com/DenzelVincent/ponwrt.git (分支运行时可选: master 基线 / bugfix 修复验证)
 # 触发方式: 手动触发 (workflow_dispatch)
 # ============================================================
@@ -42,7 +42,7 @@ env:
   REPO_URL: https://github.com/DenzelVincent/ponwrt.git
   # 源码分支：由运行输入决定，未传时回落 master（schedule/API 触发不带 inputs）
   REPO_BRANCH: ${{ inputs.repo_branch || 'master' }}
-  # 设备配置文件（复制成 openwrt/.config）与缓存 key 前缀；改名须同步两条 cache key 里的文件名
+  # 个性化增量文件（与源码树 an7581.config 基线合并成 openwrt/.config）与缓存 key 前缀；改名须同步两条 cache key 里的文件名
   CONFIG_FILE: an7581.config
   CONFIG_NAME: an7581
   # 子目标（编译产物路径使用）；设备名映射登记在 scripts/firmware/organize-firmware.sh 的 device_label
@@ -161,7 +161,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: openwrt/dl
-        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ hashFiles('feeds.conf.default', 'an7581.config') }}
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
         restore-keys: |
           ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-
 
@@ -184,7 +184,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: openwrt/.ccache
-        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ hashFiles('feeds.conf.default', 'an7581.config') }}
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
         restore-keys: |
           ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-
 
@@ -238,21 +238,36 @@ jobs:
         openssl ec -in private-key.pem -pubout -out public-key.pem
 
     # ----------------------------------------------------------
-    # 步骤 10: 复制设备配置并追加 CONFIG_CCACHE=y，make defconfig 后自检并执行出厂默认值脚本
+    # 步骤 10: 源码基线 + 本仓库增量合并成 .config, 追加 CONFIG_CCACHE=y,
+    #          make defconfig 后自检并执行出厂默认值脚本
     # ----------------------------------------------------------
     - name: Load custom config
       run: |
+        [ -e openwrt/an7581.config ] || {
+          echo "::error::源码仓库缺少 an7581.config(能力基线), 检查源码分支与克隆路径"
+          exit 1
+        }
         if [ ! -e "$CONFIG_FILE" ]; then
-          echo "::error::缺少编译配置文件 $CONFIG_FILE（应位于本仓库根目录，检查工作流 CONFIG_FILE 与分支上的文件名是否一致）"
+          echo "::error::缺少个性化增量 $CONFIG_FILE(应位于本仓库根目录, 检查工作流 CONFIG_FILE 与分支上的文件名是否一致)"
           exit 1
         fi
-        cp "$CONFIG_FILE" openwrt/.config
+        # 归属自检: 个性化只准写在本仓库增量里, 基线出现即红(防两边各改一份形成双份事实)
+        if grep -Eq '^CONFIG_PACKAGE_luci-app-(ttyd|openclash|diskman|hd-idle|samba4|autoreboot)=|^CONFIG_FEED_(lucky|mosdns)=' openwrt/an7581.config; then
+          echo "::error::能力基线 openwrt/an7581.config 里出现个性化配置, 应移到本仓库 $CONFIG_FILE"
+          exit 1
+        fi
+        # kconfig.pl 是"后写覆盖先写": 基线在前, 增量在后
+        openwrt/scripts/kconfig.pl + openwrt/an7581.config "$CONFIG_FILE" > openwrt/.config
         printf '\n%s\n' 'CONFIG_CCACHE=y' >> openwrt/.config
         chmod +x $SCRIPT_SET_FIRMWARE_DEFAULTS
         cd openwrt
         make defconfig
         grep -q '^CONFIG_CCACHE=y' .config || {
-          echo "::error::CONFIG_CCACHE=y 没能进入 defconfig 结果，检查 $CONFIG_FILE 里是否有 CONFIG_DEVEL=y"
+          echo "::error::CONFIG_CCACHE=y 没能进入 defconfig 结果, 检查源码基线里是否有 CONFIG_DEVEL=y"
+          exit 1
+        }
+        grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config || {
+          echo "::error::个性化增量没有进入最终 .config, 检查 $CONFIG_FILE 的合并顺序与符号名"
           exit 1
         }
         $GITHUB_WORKSPACE/$SCRIPT_SET_FIRMWARE_DEFAULTS

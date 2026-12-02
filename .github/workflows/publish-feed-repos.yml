@@ -2,7 +2,7 @@
 # 自建 feed 源发布工作流 (AN7581 / ImmortalWrt)
 # 用途: 只编译发布集里的 app 包并签名成 apk 仓库发布到本仓库 Pages，不产出固件镜像
 #       自建 feed 源的唯一发布入口；固件编译工作流只产镜像，不碰 Pages
-# 发布清单: ponwrt 源码树 files/etc/apk/repositories.d/customfeeds.list (出厂源清单即发布清单)
+# 发布清单: ponwrt 源码树 files/etc/apk/repositories.d/customfeeds.list (能力源; lucky/mosdns 两行由 add-feed-sources.sh 构建期追加)
 # 触发方式: 手动触发 (workflow_dispatch)
 # ============================================================
 
@@ -24,7 +24,7 @@ env:
   # 源码仓库与分支：与固件编译工作流必须完全一致，否则产出的包与该机型基线不匹配
   REPO_URL: https://github.com/DenzelVincent/ponwrt.git
   REPO_BRANCH: master
-  # 设备配置文件（复制成 openwrt/.config）与缓存 key 前缀；与固件工作流同值才能共用缓存
+  # 个性化增量文件（与源码树 an7581.config 基线合并成 openwrt/.config）与缓存 key 前缀；与固件工作流同值才能共用缓存
   CONFIG_FILE: an7581.config
   CONFIG_NAME: an7581
   # 四个自定义脚本：追加 feed 源 → 修 feed 包里的 LuCI 缺陷 → 只编发布集的包 → 拷成 Pages 站点目录
@@ -123,7 +123,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: openwrt/dl
-        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ hashFiles('feeds.conf.default', 'an7581.config') }}
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
         restore-keys: |
           ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-
 
@@ -146,7 +146,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: openwrt/.ccache
-        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ hashFiles('feeds.conf.default', 'an7581.config') }}
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
         restore-keys: |
           ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-
 
@@ -198,24 +198,39 @@ jobs:
         openssl ec -in private-key.pem -pubout -out public-key.pem
 
     # ----------------------------------------------------------
-    # 步骤 10: 设备配置复制成 openwrt/.config 并生成完整配置（不产镜像，不跑出厂默认值脚本）
+    # 步骤 10: 源码基线与本仓库增量合并生成完整配置（不产镜像，不跑出厂默认值脚本）
     # ----------------------------------------------------------
     - name: Load custom config
       run: |
+        [ -e openwrt/an7581.config ] || {
+          echo "::error::源码仓库缺少 an7581.config(能力基线), 检查源码分支与克隆路径"
+          exit 1
+        }
         if [ ! -e "$CONFIG_FILE" ]; then
-          echo "::error::缺少编译配置文件 $CONFIG_FILE（应位于本仓库根目录，检查工作流 CONFIG_FILE 与分支上的文件名是否一致）"
+          echo "::error::缺少个性化增量 $CONFIG_FILE(应位于本仓库根目录, 检查工作流 CONFIG_FILE 与分支上的文件名是否一致)"
           exit 1
         fi
-        cp "$CONFIG_FILE" openwrt/.config
+        # 归属自检: 个性化只准写在本仓库增量里, 基线出现即红
+        if grep -Eq '^CONFIG_PACKAGE_luci-app-(ttyd|openclash|diskman|hd-idle|samba4|autoreboot)=|^CONFIG_FEED_(lucky|mosdns)=' openwrt/an7581.config; then
+          echo "::error::能力基线 openwrt/an7581.config 里出现个性化配置, 应移到本仓库 $CONFIG_FILE"
+          exit 1
+        fi
+        # kconfig.pl 是"后写覆盖先写": 基线在前, 增量在后
+        openwrt/scripts/kconfig.pl + openwrt/an7581.config "$CONFIG_FILE" > openwrt/.config
         printf '\n%s\n' 'CONFIG_CCACHE=y' >> openwrt/.config
         cd openwrt
         make defconfig
         grep -q '^CONFIG_CCACHE=y' .config || {
-          echo "::error::CONFIG_CCACHE=y 没能进入 defconfig 结果，检查 $CONFIG_FILE 里是否有 CONFIG_DEVEL=y"
+          echo "::error::CONFIG_CCACHE=y 没能进入 defconfig 结果, 检查源码基线里是否有 CONFIG_DEVEL=y"
           exit 1
         }
         grep -q '^CONFIG_SIGNED_PACKAGES=y' .config || {
-          echo "::error::$CONFIG_FILE 里 CONFIG_SIGNED_PACKAGES 不是 y，仓库不会被签名"
+          echo "::error::源码基线里 CONFIG_SIGNED_PACKAGES 不是 y, 仓库不会被签名"
+          exit 1
+        }
+        # 发布工作流靠增量里的 lucky/mosdns 选中项决定发哪些包
+        grep -q '^CONFIG_PACKAGE_luci-app-mosdns=y' .config || {
+          echo "::error::个性化增量没有进入最终 .config, 发布集里会缺 mosdns 包"
           exit 1
         }
 

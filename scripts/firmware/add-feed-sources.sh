@@ -1,6 +1,7 @@
 #!/bin/sh
 # 阶段: ./scripts/feeds update -a 之前 (工作流步骤 "Load custom feeds", cwd = openwrt/)
-# 用途: 往 feeds.conf.default 追加本项目需要的增量 feed 源（mosdns / lucky）
+# 用途: 往 feeds.conf.default 追加本项目需要的增量 feed 源（mosdns / lucky），
+#       并把 lucky/mosdns 的源行补进源码树的出厂自建源清单
 # 口径: 增量包一律做成 feed 声明, 不 clone 进 package/ —— clone 进去的包归进 base 仓库, 没法单独发布
 # 约束: feed 名只能用字母数字下划线, 带 `-` 会让 feeds update 报语法错误 (^<ref> 段里的连字符不受此限)
 # 版本锁: 一律锁完整 commit sha (^<40位sha>), 不锁 tag、不跟分支、不在 CI 里动态取最新
@@ -35,6 +36,20 @@ grep -q '^src-git lucky ' feeds.conf.default || \
   echo 'src-git lucky https://github.com/gdy666/luci-app-lucky.git^b07f65c28bb5fa3da1fea4b8af5ce24a1488e79a' >>feeds.conf.default
 
 # airoha_npu 不在本脚本追加: 它的裸拉 src-git 行由 ponwrt master/bugfix 的 feeds.conf.default 自带
+
+# 自建源清单: lucky/mosdns 的源行属个性化, 源码仓库的 customfeeds.list 只留能力源;
+# 构建期追加这两行, 让装机清单与发布工作流解析的发布清单同源; 幂等, 重复执行不追加
+list=files/etc/apk/repositories.d/customfeeds.list
+[ -f "$list" ] || {
+  echo "::error::缺少 $list (源码仓库 files overlay 应带自建源清单)"
+  exit 1
+}
+for url in \
+  https://denzelvincent.github.io/ImmortalWrt-firmware-build/packages/aarch64_cortex-a53/lucky/packages.adb \
+  https://denzelvincent.github.io/ImmortalWrt-firmware-build/packages/aarch64_cortex-a53/mosdns/packages.adb; do
+  grep -qF "$url" "$list" || echo "$url" >> "$list"
+done
+
 # 断言 mosdns/lucky 的 ^ref 都是 40 位十六进制 sha —— 手写成 tag 名或短 sha 会红在 feeds update, 在这里先拦住
 bad=""
 for feed in mosdns lucky; do

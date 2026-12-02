@@ -18,9 +18,9 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 
 配置和脚本共用，只有下面这几处按目标区分。要新增一个编译目标，复制一份工作流改这几个值即可。
 
-| 工作流 | 目标设备 | 源码分支 (`REPO_BRANCH`) | 设备配置 (`CONFIG_FILE`) | 缓存前缀 (`CONFIG_NAME`) | Profile (`SUBTARGET`) |
+| 工作流 | 目标设备 | 源码分支 (`REPO_BRANCH`) | 个性化增量 (`CONFIG_FILE`) | 缓存前缀 (`CONFIG_NAME`) | Profile (`SUBTARGET`) |
 | --- | --- | --- | --- | --- | --- |
-| `build-an7581-immortalwrt.yml` | Nokia XG-040G-MD + FiberHome HG5382A (AN7581, XGS-PON) | `master` | `an7581.config` | `an7581` | `an7581` |
+| `build-an7581-immortalwrt.yml` | Nokia XG-040G-MD（HG5382A 暂停） | `master` | `an7581.config` | `an7581` | `an7581` |
 
 > `REPO_BRANCH` 指向 PonWrt 源码仓库的分支（当前为 `master`）。源码分支写死在工作流的 `env` 段，不由本仓库分支名推导。
 >
@@ -29,6 +29,9 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 >
 > 同一目标还有一个 `publish-feed-repos.yml`（只编 app 并发布自建源，不产镜像），它的
 > `REPO_BRANCH` / `CONFIG_FILE` / `CONFIG_NAME` 与上表逐字相同，才共用得上同一份缓存、同一份包选中集合。
+>
+> 配置分两层：源码仓库根 `an7581.config` 是能力基线（平台/设备/驱动/基础服务），本仓库同名文件只放个性化增量；
+> 工作流用源码树的 `scripts/kconfig.pl +` 合并两份再 `make defconfig`，缓存 key 同时哈希两份配置。
 
 ## 支持设备
 
@@ -45,14 +48,15 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 | AN7581 | ZNXT ZN515XG-D | `znxt_zn515xg-d` | `reservearea` |
 | AN7583 | Nokia XG-040G-MF | `nokia_xg-040g-mf`、`nokia_xg-040g-mf-ubi` | `bosa`、`ri` |
 
-云编译配置选中 `nokia_xg-040g-md-ubi` 与 `fiberhome_hg5382a` 两台设备。上表是平台支持的完整设备清单：
+当前云编译只选中 `nokia_xg-040g-md-ubi`；`fiberhome_hg5382a` profile 在源码基线里暂停（注释保留，恢复时勾回，
+工作流的 `device_label` 与 upload 步骤仍登记着它）。上表是平台支持的完整设备清单：
 AN7583 那行只说明 PonWrt 平台支持该设备，本分支不含 AN7583 编译目标（`configs/an7583.config` 仅作参考）。
 
-两台设备共用一份配置，软件包差异写在 `CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_<设备>` 里，
-不改全局 `=y`。原因是 `CONFIG_TARGET_PER_DEVICE_ROOTFS` 的基础层装着**所有** `=y` 包，每台设备都先拿到这一层，
-设备层只做加减；`=m` 的包编出来但不进基础层，只有某台设备的包列表拉它才装。
+设备级软件包差异写在 `CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_<设备>` 里，不改全局 `=y`；
+当前该字符串（存储类 app）放在本仓库增量中。原因是 `CONFIG_TARGET_PER_DEVICE_ROOTFS` 的基础层装着**所有**
+`=y` 包，每台设备都先拿到这一层，设备层只做加减；`=m` 的包编出来但不进基础层，只有某台设备的包列表拉它才装。
 HG5382A 无 USB 口，所以存储类 app（`luci-app-samba4` / `luci-app-diskman` / `luci-app-hd-idle` 及各自语言包）
-全局降 `=m`，由 Nokia 那个 profile 的包列表拉回；依赖闭包由设备层 `apk add` 从本地完整包仓库自动补齐，
+全局降 `=m`，只由 Nokia 那个 profile 的包列表拉回；依赖闭包由设备层 `apk add` 从本地完整包仓库自动补齐，
 不需要手写。反过来给 HG5382A 写减号列表是错的：`apk del` 不删孤儿依赖，减完仍会留下 samba4 的依赖包。
 USB 内核模块与文件系统模块本来就是 `=m`，且 HG5382A 的 `DEVICE_PACKAGES` 不含它们、设备树里 USB 节点也是
 `disabled`，无需额外处理。
@@ -94,7 +98,7 @@ USB 内核模块与文件系统模块本来就是 `=m`，且 HG5382A 的 `DEVICE
 | `luci-app-ttyd` | Web 终端 |
 | `luci-app-upnp` | UPnP 管理 |
 
-> 上表按设备配置文件里实测的 `CONFIG_PACKAGE_luci-app-*=y` 列出。
+> 上表按源码基线 + 本仓库增量合并后的最终 `.config` 实测列出。
 > 每个 `luci-app-*` 都配套 `luci-i18n-<app>-zh-cn`（含 `luci-i18n-base-zh-cn`），简体中文界面内置。
 > 主题带 `luci-theme-argon`，`luci-theme-bootstrap` 一并保留。
 >
@@ -151,8 +155,8 @@ USB 内核模块与文件系统模块本来就是 `=m`，且 HG5382A 的 `DEVICE
 ├── .github/workflows/
 │   ├── build-an7581-immortalwrt.yml       # AN7581 XGS-PON 固件编译（只产镜像，不发布自建源）
 │   └── publish-feed-repos.yml             # 只编 app 并发布自建源，不产固件镜像（自建源的唯一发布入口）
-├── an7581.config                  # 云编译配置（两个工作流的 CONFIG_FILE）
-├── configs/                       # 从源码仓库拷来的参考配置，工作流不读取
+├── an7581.config                  # 个性化增量（与源码树能力基线合并成 .config，两个工作流的 CONFIG_FILE）
+├── configs/                       # 上游基线参考配置，工作流不读取
 │   ├── an7581.config              # AN7581 全设备配置（menuconfig 完整展开结果）
 │   ├── an7583.config              # AN7583 全设备配置（menuconfig 完整展开结果，本分支无对应编译目标）
 │   └── release.config             # 发布配置增量
@@ -167,16 +171,16 @@ USB 内核模块与文件系统模块本来就是 `=m`，且 HG5382A 的 `DEVICE
         └── publish-feed-repos.sh  # 插入点 5（发布工作流）：把各 feed 的已签名仓库拷成 Pages 站点
 ```
 
-> 设备配置按型号命名放在仓库根，是为了和编译期真正的 `openwrt/.config` 区分开：
-> 工作流把自己那份复制成 `openwrt/.config`，再无条件追加 `CONFIG_CCACHE=y`，然后 `make defconfig` 展开。
-> `configs/` 下的同名文件只是参考，不参与编译。
+> 配置分两层：源码仓库根 `an7581.config` 是能力基线（平台/设备/驱动/基础服务），本仓库根同名文件只放个性化增量。
+> 工作流执行 `openwrt/scripts/kconfig.pl + openwrt/an7581.config an7581.config > openwrt/.config`（后者覆盖前者），
+> 再追加 `CONFIG_CCACHE=y`、`make defconfig` 展开。`configs/` 下的同名文件只是上游参考，不参与编译。
 >
-> 新增编译目标时配置文件各留一份、不并成一份，是因为缓存 key 的哈希参数（`hashFiles`）按 GitHub 规定只能是
-> 字面量；各工作流只哈希自己那份，改一台设备的配置不会让另一台的缓存失效。
+> 缓存 key 的 `hashFiles` 同时哈希两份配置（含源码树路径 `openwrt/an7581.config`），任何一份变化都会换 key；
+> 按 GitHub 规定哈希参数只能是字面量，所以两份文件名都写死在工作流里。
 >
 > 本仓库根目录**不放** `feeds.conf.default`（工作流留着 `[ -e ]` 覆盖入口，按需自建）。
-> 出厂 overlay 归 ponwrt 源码树的 `files/`，本仓库不再持有：两份 overlay 相撞时 `mv` 会把源目录嵌进目标而不是合并，
-> 所以所有权归一后那行 `mv` 直接删掉。设备端自建源清单 `files/etc/apk/repositories.d/customfeeds.list` 也在源码树里。
+> 出厂 overlay 归 ponwrt 源码树的 `files/`，本仓库不持有：两份 overlay 相撞时 `mv` 会把源目录嵌进目标而不是合并。
+> 设备端自建源清单在源码树里，只列能力源；`lucky`/`mosdns` 两行由 `add-feed-sources.sh` 构建期追加。
 
 ## 脚本说明
 
@@ -289,7 +293,7 @@ feeds 更新**前**执行，改 `feeds.conf.default`。源码仓库（PonWrt）�
    （默认 `https://downloads.immortalwrt.org/snapshots`），所有 feed 共用这一个基地址，
    于是 `pon_drivers` / `pon_userspace` / `lucky` / `mosdns` / `video` 的仓库地址必然 404。
 2. **`CONFIG_FEED_*` 只管设备端的源列表，不管包编不编进固件**（`include/feeds.mk` 里它只有生成
-   `distfeeds.conf` / `repositories.d` 两处消费点）。所以 `an7581.config` 里把上述 feed 置 `m`：
+   `distfeeds.conf` / `repositories.d` 两处消费点）。所以基线与增量里把上述 feed 置 `m`（能力源在源码基线，`lucky`/`mosdns` 在增量）：
    默认源列表只剩官方地址，`apk update` 不再报死链，而 app 照旧预装。**不要**为了"分离"把
    feed 从 `feeds.conf.default` 挪走——`scripts/feeds install -a` 就不拉取它了，包会被
    `make defconfig` 静默跳过（提交 `77684b6` 踩过的那个坑）。
@@ -297,8 +301,9 @@ feeds 更新**前**执行，改 `feeds.conf.default`。源码仓库（PonWrt）�
    后者由 apk 包安装并登记为 conffile，sysupgrade 保留。自建源一律走后者。
 
 于是分工是：默认源=官方包（可正常 `apk upgrade`），自建源=本项目 feed，站点地址即
-源码树 `files/etc/apk/repositories.d/customfeeds.list` 里那几条。自建源只有 `publish-feed-repos.yml` 一个发布入口，
-固件编译工作流不碰 Pages；两趟用的是同一份 `an7581.config`、同一对 cache key、同一把签名私钥，
+源码树 `files/etc/apk/repositories.d/customfeeds.list` 里那几条（`lucky`/`mosdns` 两行由 `add-feed-sources.sh`
+在构建期追加到源码树）。自建源只有 `publish-feed-repos.yml` 一个发布入口，
+固件编译工作流不碰 Pages；两趟用的是同一份源码基线 + 同一份个性化增量、同一对 cache key、同一把签名私钥，
 所以设备端认这个源。app 源码更新的发版顺序是「app 仓库 bump 版本号 → 打新 tag → 推 →
 改 `add-feed-sources.sh` 的 pin → 跑 `publish-feed-repos.yml`」，只改 pin 不跑它就只进镜像、不上源。
 
@@ -416,21 +421,21 @@ commit sha 写进 `add-feed-sources.sh` 的 pin 并提交 → 再跑这条工作
 
 ### 自定义配置
 
-- 改某台设备的软件包和内核模块，改它自己那份配置（`an7581.config`）；`configs/` 下的参考配置改了不影响云编译，工作流不读它
-- 同一平台的多台设备共用一份配置：只给某台设备加减包，改它的 `CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_<设备>`，别动全局 `=y`（基础层每台设备都会拿到，详见上方"支持设备"）
-- 新增同平台设备：配置里打开 `CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_<设备>=y`，到 `organize-firmware.sh` 的 `device_label` 补一行产物名映射，再到 build job 末尾补一条 `Upload firmware <设备>` 步骤（artifact 清单静态登记，不能随设备清单自动增长）
+- 配置分两层：个性化 app 与设备拉回字符串改本仓库的 `an7581.config` 增量；平台/设备/驱动/基础服务改源码仓库根的同名基线。`configs/` 下的参考配置改了不影响云编译，工作流不读它
+- 只给某台设备加减个性化包，改增量里的 `CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_<设备>`，别动全局 `=y`（基础层每台设备都会拿到，详见上方"支持设备"）
+- 新增同平台设备：源码基线里打开 `CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_<设备>=y`（需要预装个性化 app 时再到增量里补它的 `CONFIG_TARGET_DEVICE_PACKAGES_...`），到 `organize-firmware.sh` 的 `device_label` 补一行产物名映射，再到 build job 末尾补一条 `Upload firmware <设备>` 步骤（artifact 清单静态登记，不能随设备清单自动增长）
 - 改默认 IP、DHCP 等参数改 `set-firmware-defaults.sh`，注意它对所有产出生效
 - 要修 feed 包源码里的上游缺陷（不是出厂值，是 LuCI 页面行为本身）改 `patch-feed-packages.sh`，两个工作流都会跑它
 - 换源码分支只改对应工作流 `env` 段的 `REPO_BRANCH`，本仓库的分支名不参与推导
-- 新增编译目标：复制一份工作流，改 `name:`、`REPO_BRANCH`、`CONFIG_FILE`、`CONFIG_NAME`、`SUBTARGET`，以及两处 cache key 里 `hashFiles` 的配置文件名（`CONFIG_NAME` 必须与现有各前缀互不为前缀）
+- 新增编译目标：复制一份工作流，改 `name:`、`REPO_BRANCH`、`CONFIG_FILE`、`CONFIG_NAME`、`SUBTARGET`，以及两处 cache key 里 `hashFiles` 的配置文件名（含源码基线路径；`CONFIG_NAME` 必须与现有各前缀互不为前缀）
 
 ## 本地编译
 
-各目标只是"克隆哪个源码分支 + 拷哪份配置"不同，其余步骤一致：
+各目标只是"克隆哪个源码分支 + 哪份基线叠加哪份增量"不同，其余步骤一致：
 
-| 目标 | `git clone --depth 1 -b <分支>` | `cp <配置> .config` |
+| 目标 | `git clone --depth 1 -b <分支>` | `.config` 来源（基线 + 增量） |
 | --- | --- | --- |
-| AN7581 XGS-PON | `master` | `an7581.config` |
+| AN7581 XGS-PON | `master` | 源码根 `an7581.config` + 本仓库 `an7581.config` |
 
 ```sh
 # 安装编译所需的工具链和库
@@ -451,8 +456,8 @@ sh /path/to/ImmortalWrt-firmware-build/scripts/firmware/add-feed-sources.sh
 # 修 feed 包里的 LuCI 表单缺陷（必须在 install 之后；之后只要再跑一次 feeds update 就被冲掉，要重新跑这步）
 sh /path/to/ImmortalWrt-firmware-build/scripts/firmware/patch-feed-packages.sh
 
-# 选择配置（按上表选对应那份）
-cp an7581.config .config
+# 合并能力基线与个性化增量（kconfig.pl 后者覆盖前者）
+./scripts/kconfig.pl + an7581.config /path/to/ImmortalWrt-firmware-build/an7581.config > .config
 
 # 开始编译
 make defconfig
