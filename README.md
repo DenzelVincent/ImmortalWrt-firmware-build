@@ -356,7 +356,7 @@ openssl ec -in private-key.pem -pubout -out public-key.pem
 6. 加载 feeds 源（本仓库不带 `feeds.conf.default`，用源码分支自带的那份），执行 `add-feed-sources.sh`
 7. 更新并安装 feeds；装完后执行 `patch-feed-packages.sh` 修 feed 包里的 LuCI 表单缺陷（必须排在 install 之后，`feeds update` 会把补丁冲掉）
 8. 还原 APK 仓库签名私钥（Secret `PONWRT_APK_PRIVATE_KEY` 必填，缺失或格式非法直接失败：镜像 `/etc/apk/keys/` 里的公钥必须认自建源的签名，生成方式见上方"签名密钥"）
-9. 将工作流 `CONFIG_FILE` 指向的那份配置复制为 `openwrt/.config`，无条件追加 `CONFIG_CCACHE=y` → `make defconfig` 展开（展开后自检这一行还在）
+9. 用源码树的 `kconfig.pl` 合并能力基线与增量生成 `openwrt/.config`，无条件追加 `CONFIG_CCACHE=y` → `make defconfig` 展开（展开后自检这一行还在）
 10. 执行 `set-firmware-defaults.sh` 修改固件出厂默认参数
 11. 预下载软件包源码 (`make download`)
 12. 编译固件：全并发 → 同级并发重试 → 才降级 `make -j1 V=s`（ccache 取自步骤 9 写入的 .config，命令行不带参数）
@@ -374,7 +374,7 @@ openssl ec -in private-key.pem -pubout -out public-key.pem
 1. 步骤 1–7 与上面完全相同（本工作流固定 master、不接受分支输入；同一份 `an7581.config`，cache key 同样带分支段，故与固件工作流选 master 时共用缓存）
 2. 还原签名私钥（同样必填）：私钥缺失时构建系统会自己 `ecparam -genkey` 造一把随机的，
    索引照签、步骤照绿，但固件里的公钥不认它
-3. 复制配置 → `make defconfig`（不跑 `set-firmware-defaults.sh`：那是镜像的出厂默认值；overlay 由源码树 `files/` 自带，本工作流不产镜像也用不到）
+3. 合并能力基线与增量 → `make defconfig`（不跑 `set-firmware-defaults.sh`：那是镜像的出厂默认值；overlay 由源码树 `files/` 自带，本工作流不产镜像也用不到）
 4. `make download` → 显式编一次 host 版 `apk` 工具（单包 compile 与 `package/index` 都没把它列为前提）
 5. `build-feed-packages.sh` 只编发布集里被选中的包 → `make package/index` 生成签名索引
 6. `publish-feed-repos.sh` 拷成 `feed-site/` 并对账 → `pages` job 整站部署

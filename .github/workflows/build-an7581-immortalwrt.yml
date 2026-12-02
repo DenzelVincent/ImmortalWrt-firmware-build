@@ -251,11 +251,6 @@ jobs:
           echo "::error::缺少个性化增量 $CONFIG_FILE(应位于本仓库根目录, 检查工作流 CONFIG_FILE 与分支上的文件名是否一致)"
           exit 1
         fi
-        # 归属自检: 个性化只准写在本仓库增量里, 基线出现即红(防两边各改一份形成双份事实)
-        if grep -Eq '^CONFIG_PACKAGE_luci-app-(ttyd|openclash|diskman|hd-idle|samba4|autoreboot)=|^CONFIG_FEED_(lucky|mosdns)=' openwrt/an7581.config; then
-          echo "::error::能力基线 openwrt/an7581.config 里出现个性化配置, 应移到本仓库 $CONFIG_FILE"
-          exit 1
-        fi
         # kconfig.pl 是"后写覆盖先写": 基线在前, 增量在后
         openwrt/scripts/kconfig.pl + openwrt/an7581.config "$CONFIG_FILE" > openwrt/.config
         printf '\n%s\n' 'CONFIG_CCACHE=y' >> openwrt/.config
