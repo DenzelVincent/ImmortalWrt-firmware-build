@@ -1,0 +1,385 @@
+# ============================================================
+# ZWRT 固件编译工作流 (ZTE ZX279133)
+# 目标设备: Skyworth SK-D840N (ZX279133 XGPON/10G-EPON ONU)
+# 源码来源: https://github.com/DenzelVincent/ZWRT.git (master)
+# 触发方式: 手动触发 (workflow_dispatch)
+# ============================================================
+
+name: Build ZWRT Firmware (ZX279133)
+on:
+  # 手动触发：可在 GitHub Actions 页面点击 "Run workflow" 按钮
+  workflow_dispatch:
+    inputs:
+      # 清空 dl 下载缓存，本趟全量重下、收尾重灌
+      clean_dl_cache:
+        description: 先清空 dl 下载缓存再编译（改了 package 的源码版本/地址、或怀疑 dl 里是旧包时勾选）
+        type: boolean
+        default: false
+      # 清空 ccache 编译对象缓存，本趟全部未命中、收尾重灌
+      clean_ccache:
+        description: 先清空 ccache 编译对象缓存再编译（怀疑产物不对、需排除 ccache 时勾选）
+        type: boolean
+        default: false
+      # Release 发布开关：关闭时只上传 artifact，不建 Release、不清理旧 runs
+      release:
+        description: 编译成功后创建 GitHub Release（默认关闭，关闭时只保留 artifact）
+        type: boolean
+        default: false
+
+env:
+  # 源码仓库地址
+  REPO_URL: https://github.com/DenzelVincent/ZWRT.git
+  # 源码分支固定 master（ZWRT 只有单条主线，不做运行输入）
+  REPO_BRANCH: master
+  # 种子配置：ZWRT 源码没有能力基线 config，本文件即完整 .config 输入（含 target/设备/软件包）
+  CONFIG_FILE: zwrt.config
+  # 缓存 key 前缀；改名须同步两条 cache key 里的文件名
+  CONFIG_NAME: zwrt
+  # 子目标（产物路径 bin/targets/zte/<子目标> 使用）
+  SUBTARGET: zx279133
+  # 四个自定义脚本（scripts/firmware/）= 流程里的四个插入点，执行阶段见各行注释
+  # 1) ./scripts/feeds update -a 之前 —— 追加增量 feed 源（mosdns / lucky）
+  SCRIPT_ADD_FEED_SOURCES: scripts/firmware/add-feed-sources.sh
+  # 2) ./scripts/feeds install -a 之后 —— 修 mosdns 广告源默认值并定制端口行样式
+  SCRIPT_PATCH_FEED_PACKAGES: scripts/firmware/patch-feed-packages.sh
+  # 3) make defconfig 之后 —— 改固件出厂默认值 (默认 IP、DHCP 等)
+  SCRIPT_SET_FIRMWARE_DEFAULTS: scripts/firmware/set-firmware-defaults.sh
+  # 4) make 之后 —— 按设备归集镜像，输出设备清单供 release job 做 matrix
+  SCRIPT_ORGANIZE_FIRMWARE: scripts/firmware/organize-firmware.sh
+  # 编译环境时区
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    name: build-firmware
+    runs-on: ubuntu-24.04
+
+    # 设备清单与版本号跨 job 传递：release 按 devices 做 matrix，各自只处理一台
+    outputs:
+      devices: ${{ steps.organize.outputs.devices }}
+      fw_version: ${{ steps.version.outputs.fw_version }}
+      file_date: ${{ steps.compile.outputs.file_date }}
+      src_sha: ${{ steps.version.outputs.src_sha }}
+
+    permissions:
+      actions: write    # 允许上传编译产物 artifact
+
+    steps:
+    # ----------------------------------------------------------
+    # 步骤 1: 释放磁盘空间（删除 runner 上的 Android/.NET/Haskell 等工具链）
+    # ----------------------------------------------------------
+    - name: Free disk space (Ubuntu)
+      uses: jlumbroso/free-disk-space@main
+      with:
+        tool-cache: false
+        android: true
+        dotnet: true
+        haskell: true
+        large-packages: true
+        swap-storage: false
+
+    # ----------------------------------------------------------
+    # 步骤 2: 检出本仓库（设备配置文件与自定义脚本）
+    # ----------------------------------------------------------
+    - name: Checkout
+      uses: actions/checkout@main
+      with:
+        # "Use workflow from" 无法在 YAML 固定，钉死本分支保证选默认分支触发时也拿到本分支的配置与脚本
+        ref: ZX279133
+
+    # ----------------------------------------------------------
+    # 步骤 3: 安装编译依赖（完整工具链）
+    # ----------------------------------------------------------
+    - name: Install build dependencies
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          asciidoc autoconf automake autopoint binutils bison build-essential \
+          bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
+          gettext git g++-multilib gcc-multilib gperf help2man intltool \
+          libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+          libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+          libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
+          python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+          qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+          uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+        sudo -E apt-get -qq autoremove --purge
+        sudo -E apt-get -qq clean
+        sudo timedatectl set-timezone "$TZ"
+        sudo mkdir -p /srcdir
+        sudo chown $USER:$GROUPS /srcdir
+
+    # ----------------------------------------------------------
+    # 步骤 4: 克隆源码到 /srcdir，解析固件版本号供产物名使用
+    # ----------------------------------------------------------
+    - name: Clone source code
+      id: version
+      working-directory: /srcdir
+      run: |
+        echo "Free space:"
+        df -hT $PWD
+        git clone --depth 1 $REPO_URL -b $REPO_BRANCH openwrt
+        ln -sf /srcdir/openwrt $GITHUB_WORKSPACE/openwrt
+        raw="$(grep -m1 -F 'VERSION_NUMBER:=$(if ' openwrt/include/version.mk)"
+        ver="${raw%)}"
+        ver="${ver##*,}"
+        [ -n "$ver" ] || { echo "::error::没能从 openwrt/include/version.mk 解析出 VERSION_NUMBER"; exit 1; }
+        echo "fw_version=$ver" >> $GITHUB_OUTPUT
+        echo "src_sha=$(git -C openwrt rev-parse HEAD)" >> $GITHUB_OUTPUT
+
+    # ----------------------------------------------------------
+    # 步骤 5: 缓存 dl/（源码包）与 openwrt/.ccache（编译对象），Clear 排在同层 Cache 之前
+    # key 带源码分支段，避免与其他源码分支（AN7581/MT7981）的缓存在同仓库里串用
+    # ----------------------------------------------------------
+    - name: Clear dl cache
+      if: ${{ inputs.clean_dl_cache }}
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        gh cache list --limit 100 --json key,id | \
+          jq -r '.[] | select(.key | startswith("${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-")) | .id' | \
+          xargs -r gh cache delete
+        left=$(gh cache list --limit 100 --json key | \
+          jq '[.[] | select(.key | startswith("${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-"))] | length')
+        if [ "$left" != "0" ]; then
+          echo "::error::清理后 ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl- 前缀仍剩 $left 条缓存条目，本趟不算冷编译"
+          exit 1
+        fi
+
+    - name: Cache downloads
+      uses: actions/cache@v4
+      with:
+        path: openwrt/dl
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ hashFiles('zwrt.config') }}
+        restore-keys: |
+          ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-
+
+    - name: Clear ccache
+      if: ${{ inputs.clean_ccache }}
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        gh cache list --limit 100 --json key,id | \
+          jq -r '.[] | select(.key | startswith("${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-")) | .id' | \
+          xargs -r gh cache delete
+        left=$(gh cache list --limit 100 --json key | \
+          jq '[.[] | select(.key | startswith("${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-"))] | length')
+        if [ "$left" != "0" ]; then
+          echo "::error::清理后 ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache- 前缀仍剩 $left 条缓存条目，本趟不算冷编译"
+          exit 1
+        fi
+
+    - name: Cache ccache
+      uses: actions/cache@v4
+      with:
+        path: openwrt/.ccache
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ hashFiles('zwrt.config') }}
+        restore-keys: |
+          ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-
+
+    # ----------------------------------------------------------
+    # 步骤 6: 执行 add-feed-sources.sh 追加第三方 feed 源
+    # ----------------------------------------------------------
+    - name: Load custom feeds
+      run: |
+        chmod +x $SCRIPT_ADD_FEED_SOURCES
+        cd openwrt
+        $GITHUB_WORKSPACE/$SCRIPT_ADD_FEED_SOURCES
+
+    # ----------------------------------------------------------
+    # 步骤 7: 更新 feeds，拉取各源的软件包定义
+    # ----------------------------------------------------------
+    - name: Update feeds
+      run: cd openwrt && ./scripts/feeds update -a
+
+    # ----------------------------------------------------------
+    # 步骤 8: 安装 feeds 到编译环境，再按脚本修 feed 包缺陷
+    # ----------------------------------------------------------
+    # 必须排在 install 之后：package/feeds/<feed>/<pkg> 是指向 feeds/<name>/ 的软链，
+    # 而 ./scripts/feeds update -a 会把补丁连根冲掉，所以顺序固定 update → install → 打补丁
+    - name: Install feeds
+      run: |
+        chmod +x $SCRIPT_PATCH_FEED_PACKAGES
+        cd openwrt
+        ./scripts/feeds install -a
+        $GITHUB_WORKSPACE/$SCRIPT_PATCH_FEED_PACKAGES
+
+    # ----------------------------------------------------------
+    # 步骤 9: 写入种子配置, 追加 CONFIG_CCACHE=y, make defconfig 后自检并执行出厂默认值脚本
+    # ZWRT 源码没有能力基线 config（也不需要叠加增量），zwrt.config 本身就是完整输入
+    # ----------------------------------------------------------
+    - name: Load custom config
+      run: |
+        if [ ! -e "$CONFIG_FILE" ]; then
+          echo "::error::缺少 $CONFIG_FILE(应在仓库根目录, 检查工作流 CONFIG_FILE 与分支上的文件名是否一致)"
+          exit 1
+        fi
+        cp "$CONFIG_FILE" openwrt/.config
+        printf '\n%s\n' 'CONFIG_CCACHE=y' >> openwrt/.config
+        chmod +x $SCRIPT_SET_FIRMWARE_DEFAULTS
+        cd openwrt
+        make defconfig
+        grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840n=y' .config || {
+          echo "::error::目标设备符号没有进入最终 .config, 检查 zwrt.config 的 Target Devices 段"
+          exit 1
+        }
+        grep -q '^CONFIG_CCACHE=y' .config || {
+          echo "::error::CONFIG_CCACHE=y 没能进入 defconfig 结果, 检查 zwrt.config 里是否带 CONFIG_DEVEL=y"
+          exit 1
+        }
+        for pkg in luci-app-openclash luci-app-mosdns luci-app-lucky; do
+          grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || {
+            echo "::error::预装包 ${pkg} 没有进入最终 .config, 检查 zwrt.config 与 feed 源"
+            exit 1
+          }
+        done
+        $GITHUB_WORKSPACE/$SCRIPT_SET_FIRMWARE_DEFAULTS
+
+    # ----------------------------------------------------------
+    # 步骤 10: 预下载源码包，避免编译期网络超时
+    # ----------------------------------------------------------
+    - name: Download package
+      id: package
+      run: |
+        cd openwrt
+        make download -j8 V=11
+
+    # ----------------------------------------------------------
+    # 步骤 11: 编译固件（同级并发重试一次，仍失败降级 -j1 V=s）
+    # ----------------------------------------------------------
+    - name: Compile the firmware
+      id: compile
+      run: |
+        cd openwrt
+        echo -e "$(nproc) thread compile"
+        make -j$(nproc) || make -j$(nproc) || make -j1 V=s || exit 1
+        echo "status=success" >> $GITHUB_OUTPUT
+        echo "file_date=_$(date +"%Y-%m-%d-%H-%M")" >> $GITHUB_OUTPUT
+
+    # ----------------------------------------------------------
+    # 步骤 12: 检查磁盘使用情况
+    # ----------------------------------------------------------
+    - name: Check space usage
+      if: (!cancelled())
+      run: df -hT
+
+    # ----------------------------------------------------------
+    # 步骤 13: 按设备把可刷写镜像收进 release/<设备>/，并输出设备清单
+    # ----------------------------------------------------------
+    - name: Organize firmware files
+      id: organize
+      if: steps.compile.outputs.status == 'success' && !cancelled()
+      run: |
+        chmod +x $SCRIPT_ORGANIZE_FIRMWARE
+        $GITHUB_WORKSPACE/$SCRIPT_ORGANIZE_FIRMWARE
+
+    # ----------------------------------------------------------
+    # 步骤 14: 上传 artifact（SK-D840N 一台设备一个包；步骤名里的设备名与 device_label 一致）
+    # ----------------------------------------------------------
+    - name: Upload firmware SK-D840N
+      uses: actions/upload-artifact@main
+      if: steps.organize.outputs.status == 'success' && hashFiles('release/SK-D840N/*') != '' && !cancelled()
+      with:
+        name: ImmortalWrt_${{ steps.version.outputs.fw_version }}_SK-D840N${{ steps.compile.outputs.file_date }}
+        path: release/SK-D840N
+
+  # ------------------------------------------------------------
+  # Release 发布 job：按设备各建一个 Release，并清理旧 runs / Releases
+  # 由 workflow_dispatch 的 release 开关控制，默认关闭；关闭时只保留 artifact
+  # 门控读 needs 而非 env：job 级 if 的可用上下文只有 github/needs/vars/inputs
+  # ------------------------------------------------------------
+  release:
+    name: release-${{ matrix.device }}
+    runs-on: ubuntu-latest
+    needs: build
+    if: needs.build.result == 'success' && !cancelled() && inputs.release
+
+    permissions:
+      contents: write   # 允许创建 Release
+      actions: write    # 允许删除/管理 workflow runs
+
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJson(needs.build.outputs.devices) }}
+
+    steps:
+
+      # ----------------------------------------------------------
+      # 步骤 1: 下载本设备的 artifact（artifact 名带设备名，一台设备一个包）
+      # ----------------------------------------------------------
+      - name: Download firmware artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ImmortalWrt_${{ needs.build.outputs.fw_version }}_${{ matrix.device }}${{ needs.build.outputs.file_date }}
+          path: firmware
+
+      # ----------------------------------------------------------
+      # 步骤 2: 把本设备散文件打包成 immortalwrt-<设备>.tar.zst
+      # ----------------------------------------------------------
+      - name: Package firmware
+        env:
+          DEVICE: ${{ matrix.device }}
+        run: |
+          mkdir -p release
+          tar --zstd -cf "release/immortalwrt-${DEVICE}.tar.zst" -C firmware .
+          ls -l release/
+
+      # ----------------------------------------------------------
+      # 步骤 3: 生成 Release 标签与说明（版本号/时间戳取自 build job 输出，不反解 artifact 名）
+      # ----------------------------------------------------------
+      - name: Generate release tag
+        id: tag
+        env:
+          DEVICE: ${{ matrix.device }}
+          FW: ${{ needs.build.outputs.fw_version }}
+          FILE_DATE: ${{ needs.build.outputs.file_date }}
+          SRC_SHA: ${{ needs.build.outputs.src_sha }}
+        run: |
+          # file_date 带前导下划线（沿用 artifact 名拼接约定），标签里要去掉
+          ts="${FILE_DATE#_}"
+          echo "release_tag=ImmortalWrt_${FW}_${DEVICE}_${ts}" >> $GITHUB_OUTPUT
+          echo "ImmortalWrt ${FW} for ${DEVICE} (ZTE ZX279133)" > release.txt
+          echo "源码: DenzelVincent/ZWRT@master (${SRC_SHA})" >> release.txt
+          echo "status=success" >> $GITHUB_OUTPUT
+
+      # ----------------------------------------------------------
+      # 步骤 4: 上传固件压缩包到本设备的 GitHub Release
+      # ----------------------------------------------------------
+      - name: Upload firmware to release
+        id: release
+        uses: softprops/action-gh-release@v3
+        if: steps.tag.outputs.status == 'success' && !cancelled()
+        with:
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          body_path: release.txt
+          files: release/*.tar.zst
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ----------------------------------------------------------
+      # 步骤 5: 清理旧 workflow runs（保留 7 天，至少 3 条）；整个 run 只需清一次，只跑首个 matrix 分支
+      # ----------------------------------------------------------
+      - name: Delete workflow runs
+        if: strategy.job-index == 0
+        uses: Mattraks/delete-workflow-runs@v2
+        with:
+          token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          retain_days: 7
+          keep_minimum_runs: 3
+
+      # ----------------------------------------------------------
+      # 步骤 6: 清理旧 Release（本设备标签保留最近 3 个，连 tag 一起删）
+      # ----------------------------------------------------------
+      - name: Remove old Releases
+        uses: dev-drprasad/delete-older-releases@v0.3.4
+        if: steps.release.outcome == 'success' && !cancelled()
+        with:
+          keep_latest: 3
+          delete_tags: true
+          delete_tag_pattern: _${{ matrix.device }}_
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
