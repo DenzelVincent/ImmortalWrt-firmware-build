@@ -2,8 +2,9 @@
 
 > MT7981 源码：[Hanwckf's ImmortalWrt](https://github.com/hanwckf/immortalwrt-mt798x)（AX3000T）
 > AN7581 源码：[ImmortalWrt](https://github.com/DenzelVincent/ponwrt)
+> ZX279133 源码：[ZWRT](https://github.com/DenzelVincent/ZWRT)（ZTE ZX279133/ZX279132 机型）
 
-本项目利用 GitHub Actions 编译 ImmortalWrt 固件，支持 MT7981 和 AN758x 两大平台。
+本项目利用 GitHub Actions 编译 ImmortalWrt 固件，支持 MT7981、AN758x 与 ZX279133 平台。
 
 ## 分支结构
 
@@ -12,6 +13,7 @@
 | `master` | 总览分支，存放所有工作流模板（不存放设备配置） | — |
 | `AN7581` | AN758x 平台编译目标（AN7581 XGS-PON） | `an7581.config` |
 | `MT7981` | MT7981 平台的 AX3000T 固件 | `ax3000t.config` |
+| `ZX279133` | ZTE ZX279133 平台编译目标（ZWRT 源码，Skyworth SK-D840N） | `zwrt.config` |
 
 > 新增编译目标时配置各留一份、不合并（各工作流只读自己那份配置，cache key 的 `hashFiles` 参数是字面量，
 > 并一会让改一台设备连带失效另一台的缓存）。要编哪台设备，在 Actions 页面选对应工作流。
@@ -22,10 +24,11 @@
 |---|---|---|---|
 | `build-ax3000t-immortalwrt.yml` | MT7981 / master | 编译小米 AX3000T 固件（源码 hanwckf `openwrt-21.02`；standard / stock / AN8855 变体按配置勾选） | 手动触发 (`workflow_dispatch`) |
 | `build-an7581-immortalwrt.yml` | AN7581 / master | 编译 AN7581 平台光猫固件 (XGS-PON)，源码分支由 `repo_branch` 输入决定（`master` 基线 / `bugfix` 修复验证，默认 `master`）；只产镜像，不发布自建 feed 源。`release` 开关只在选 `master` 时生效 | 手动触发 (`workflow_dispatch`) |
+| `build-zwrt.yml` | ZX279133 / master | 编译 ZWRT 固件（源码 `DenzelVincent/ZWRT` 的 `master`，目标平台 `zte/zx279133`，设备 Skyworth SK-D840N）；无源码分支输入，缓存 key 前缀 `zwrt`，`release` 开关控制是否建 Release | 手动触发 (`workflow_dispatch`) |
 | `publish-feed-repos.yml` | AN7581 / master | 自建 feed 源的唯一发布入口：只编 AN7581 发布集里的 app 包并签名发布到 Pages，不产固件镜像；用于 app 打过新 tag、`add-feed-sources.sh` 的 pin 已跟上之后的单独发版 | 手动触发 (`workflow_dispatch`) |
 
 > `REPO_URL` 写死在各工作流的 `env` 段（AN758x 指向 PonWrt 源码仓库，MT7981 指向 hanwckf 的
-> `openwrt-21.02`），不由本仓库分支名推导；`REPO_BRANCH` 只有
+> `openwrt-21.02`，ZX279133 指向 ZWRT 仓库的 `master`），不由本仓库分支名推导；`REPO_BRANCH` 只有
 > `build-an7581-immortalwrt.yml` 改成由 `repo_branch` 输入求值（`${{ inputs.repo_branch || 'master' }}`，
 > 未传时回落 master），其余工作流仍写死。这些副本留在 master 是因为非默认分支的工作流必须先在默认分支存在才能手动运行。
 > 源码仓库只保留默认 feed，`mosdns` / `lucky` / `airoha_npu` 等增量 feed 由各分支的 `add-feed-sources.sh` 统一追加。
@@ -50,6 +53,12 @@
 - **默认 LAN IP**: `10.0.0.1`（`AN7581` 分支 `set-firmware-defaults.sh` 里改 IP 的 `sed` 行生效，把源码默认 `192.168.1.1` 改成 `10.0.0.1`）
 - **包管理器**: APK (openssl)，文件系统 SquashFS + UBIFS
 - **编译内核**: Linux 6.18
+
+## ZX279133 平台默认配置
+
+- **默认 LAN IP**: `10.0.0.1`（`ZX279133` 分支 `set-firmware-defaults.sh` 改源码 `192.168.1.1`）
+- **包管理器**: APK，`/etc/apk/repositories.d/` 只含官方源（lucky/mosdns 属纯内置，设备端不追加自建 Pages 源、不需要签名私钥）
+- **编译内核**: Linux 7.3.7（ZWRT 源码 `kernel-7.3` 锁版本与哈希）
 
 ## MT7981 平台预装插件
 
@@ -122,6 +131,25 @@ AN7581 XGS-PON 编译目标的插件清单如下，NPU 固件包为 `airoha-en75
 > 会与固件编译那天的基线错配）。MT7981 平台用 opkg，上述 apk 源文件与 feed 发布工作流均不适用。
 > 完整口径见 `AN7581` 分支 README 的「设备端软件源与 app 升级」。
 
+## ZX279133 平台预装插件
+
+ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`、`zte-core`、`luci-app-zte-pon`、`npu-qos`、`sqm-npu-policy` 等）由 zte target 的 `DEVICE_PACKAGES` 自动装配；`ZX279133` 分支增量预装：
+
+| 插件 | 说明 |
+|---|---|
+| `luci-app-openclash` | OpenClash 代理客户端（LuCI 界面，内核需首次启动后下载） |
+| `luci-app-mosdns` | MosDNS 分流 DNS（出厂关闭、监听 `5335`；由 `add-feed-sources.sh` 插入的 `mosdns` feed 提供，pin `dbdd91a…` = tag `v5.3.4-r15`） |
+| `luci-app-lucky` | Lucky 多合一工具（端口转发、DDNS、反向代理；由同一脚本追加的 `lucky` feed 提供，pin `b07f65c…`） |
+| `luci-app-ttyd` | 网页终端（浏览器访问路由器 Shell） |
+| `luci-app-autoreboot` | 定时自动重启 |
+| `luci-app-diskman` | 磁盘分区 / 格式化 / 挂载管理（含 btrfs-progs、lsblk） |
+| `luci-app-hd-idle` | USB 硬盘自动休眠 |
+| `luci-app-samba4` | Samba4 文件共享服务 |
+
+> 每个 app 都配套简体中文语言包，按 `ZX279133` 分支固定 pin 的 luci 源实际命名 `luci-i18n-<app>-zh_Hans`
+> （不是 `zh-cn`；OpenClash 的翻译内嵌在主包）。`CONFIG_FEED_lucky=m` / `CONFIG_FEED_mosdns=m`
+> 让自建 feed 不进 `distfeeds.list`，但包仍随固件编译预装。
+
 ## 支持的设备
 
 ### MT7981 平台 - 固件 (ImmortalWrt)
@@ -150,6 +178,16 @@ AN7581 XGS-PON 编译目标的插件清单如下，NPU 固件包为 `airoha-en75
 > HG5382A 无 USB 口：存储类 app 全局降 `=m` 移出基础层，由 Nokia 那个 profile 的包列表拉回。
 > 不含 AN7583 编译目标，`configs/an7583.config` 仅作参考。
 
+### ZX279133 平台 - 固件 (ImmortalWrt)
+
+| SoC | 设备 | Profile | 网口与光口硬件 | 产物 |
+| --- | --- | --- | --- | --- |
+| ZX279133 | Skyworth SK-D840N（中国移动无 Wi-Fi 10G PON ONU） | `skyworth_sk-d840n` | 自适应 10G XG-PON/GPON/10G-EPON 光口 + 1× 2.5G + 3× 1G + 双 USB；256 MiB SPI-NAND（`zxboot` `kernel1` 纯 FIT 槽 + 共享动态 UBI） | `squashfs-sysupgrade.bin`、`initramfs.itb` |
+
+> ZWRT 源码共 14 个机型 profile，`ZX279133` 分支当前只登记 SK-D840N 一个编译目标；
+> 扩机型时补 `zwrt.config` 设备行、`organize-firmware.sh` 的 `device_label` 映射与工作流 artifact 上传步骤。
+> artifact 与 Release 标签为 `ImmortalWrt_<版本>_SK-D840N_<时间戳>`，释放包 `immortalwrt-SK-D840N.tar.zst`，同一设备保留最近 3 个。
+
 ## 自定义编译
 
 如需自定义固件配置，请克隆本仓库并根据需求进行修改。
@@ -159,6 +197,7 @@ AN7581 XGS-PON 编译目标的插件清单如下，NPU 固件包为 `airoha-en75
 | 文件 | 用途 |
 |---|---|
 | `an7581.config`（在 `AN7581` 分支根目录）、`ax3000t.config`（在 `MT7981` 分支根目录） | 按设备型号命名的 OpenWrt menuconfig 配置，master 不存放配置文件 — 定义目标设备、内核选项、软件包；`ax3000t.config` 面向 hanwckf 21.02 的 `mediatek/mt7981`；AN7581 工作流先用源码树 `scripts/kconfig.pl +` 把源码根能力基线与分支根增量合并，再追加 `CONFIG_CCACHE=y` 生成 `openwrt/.config`；MT7981 工作流直接复制配置并追加同一行（`dl/` 与 `.ccache` 两层缓存默认启用；两份固件编译工作流各带 `clean_dl_cache` / `clean_ccache` 两个清理开关，默认不勾）；缓存 key 的前缀取自工作流 env 的 `CONFIG_NAME`，两个值（`an7581` / `ax3000t`）不同，key 与恢复键都带 `-dl-` / `-ccache-` 段，同一分支上的多份工作流才不会恢复到彼此的缓存；AN7581 的两个工作流另在前缀后插入源码分支段（`an7581-<branch>-dl-…`），选 `bugfix` 时与 `master` 各自独立、勾 `clean_*` 只清本分支；改设备名要同步 `CONFIG_FILE`、`CONFIG_NAME` 和 key 里 `hashFiles` 的字面文件名（该参数不接受变量）；勾选清理开关时对应的 `Clear ... cache` 步骤排在同层 `Cache ...` 之前，删掉本设备前缀的条目后本趟全量下载/重编、收尾重存（一趟即恢复热度），并有删净断言，没删净直接失败 |
+| `zwrt.config`（在 `ZX279133` 分支根目录） | ZWRT 云编译种子配置（完整 `.config` 输入）。ZWRT 源码树没有能力基线 config，工作流直接把本文件复制为 `openwrt/.config`、追加 `CONFIG_CCACHE=y` 后 `make defconfig`（不做基线合并）；缓存 key 前缀 `zwrt` 并带源码分支段 `master`，同样带 `clean_dl_cache` / `clean_ccache` 两个清理开关；中文语言包按固定 pin 的 `zh_Hans` 命名 |
 | `add-feed-sources.sh` | feeds 更新**前**执行的钩子脚本 — 往 `feeds.conf.default` 追加本项目的增量 feed。feed 名只能用字母、数字、下划线，带连字符会让 `feeds update` 报语法错误。AN7581 分支当前插入 `mosdns` feed（`sbwml/luci-app-mosdns`，pin `dbdd91a…` = tag `v5.3.4-r15`）并追加 `lucky`（`gdy666/luci-app-lucky`，pin `b07f65c…`）与 `airoha_npu`（`DenzelVincent/luci-app-airoha-npu`，pin `b24b50a…` = tag `v1.2.1`），均 `grep` 判重；MT7981 分支只追加 `lucky`（同一条 pin）。一律锁完整 commit sha、不锁 tag：`scripts/feeds` 的 `init_commit` 是 `clone --depth 1` → `fetch --depth=1 origin '<ref>'` → `checkout '<ref>'`，末步按**名字**检出，浅克隆只有在该 ref 正好指向被克隆的那个 commit 时才有 `refs/tags/<ref>`，非 tip 的 tag 一律 `pathspec ... did not match` 并让整个步骤退出非 0；sha 按对象取、按对象检出，与 tip 位置无关。脚本末尾断言每条 ref 都是 40 位十六进制；本地换 pin 要先删 `feeds/<name>/`（带 `^ref` 的 feed 在 `scripts/feeds` 里是"给了 ref 就不 update"）；连字符限制只约束 feed 名，`^<ref>` 段里的 `-` 不受影响。**`mosdns` 必须用 `sed` 插到 `src-git packages` 之前而非追加** —— `immortalwrt/packages` 里也有 `net/mosdns`，而 `scripts/feeds` 的 `install_src` 对同名包只认第一个声明的 feed，行序反了会装成官方那份，脚本插完立刻断言行序。源码仓库只保留默认 feed，增量 feed 一律在本脚本增删；也不写回源码仓库。 |
 | `build-feed-packages.sh` | `make defconfig` **后**、`make package/index` **前**执行的钩子脚本（仅 `publish-feed-repos.yml`） — 从出厂 `customfeeds.list` 取 feed 名，再到 `tmp/.packagedeps` 里取这些 feed 下被 `.config` 选中的包路径，拼成 `make package/<路径>/compile` 目标；不编内核、不组装镜像，但工具链与依赖省不掉。空集合、feed 目录不存在都硬失败 |
 | `set-firmware-defaults.sh` | `make defconfig` **后**、编译**前**执行的钩子脚本 — 用 `sed` 改源码树里会被装进 rootfs 的文件，即固件的出厂默认值（恢复出厂和 `sysupgrade -n` 后仍是这里的值）。AN758x 编译目标共用一份，改动对所有产出生效；MT7981 与 AN7581 两分支都把默认 LAN IP 改成 `10.0.0.1` |
