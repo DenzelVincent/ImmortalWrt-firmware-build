@@ -1,11 +1,11 @@
 # ============================================================
-# ZWRT 固件编译工作流 (ZTE ZX279133)
+# ImmortalWrt 固件编译工作流 (ZWRT / ZTE ZX279133)
 # 目标设备: Skyworth SK-D840N (ZX279133 XGPON/10G-EPON ONU)
 # 源码来源: https://github.com/DenzelVincent/ZWRT.git (master)
 # 触发方式: 手动触发 (workflow_dispatch)
 # ============================================================
 
-name: Build ZWRT Firmware (ZX279133)
+name: Build ImmortalWrt Firmware (ZX279133)
 on:
   # 手动触发：可在 GitHub Actions 页面点击 "Run workflow" 按钮
   workflow_dispatch:

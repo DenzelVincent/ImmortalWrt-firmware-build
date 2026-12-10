@@ -24,7 +24,7 @@
 |---|---|---|---|
 | `build-ax3000t-immortalwrt.yml` | MT7981 / master | 编译小米 AX3000T 固件（源码 hanwckf `openwrt-21.02`；standard / stock / AN8855 变体按配置勾选） | 手动触发 (`workflow_dispatch`) |
 | `build-an7581-immortalwrt.yml` | AN7581 / master | 编译 AN7581 平台光猫固件 (XGS-PON)，源码分支由 `repo_branch` 输入决定（`master` 基线 / `bugfix` 修复验证，默认 `master`）；只产镜像，不发布自建 feed 源。`release` 开关只在选 `master` 时生效 | 手动触发 (`workflow_dispatch`) |
-| `build-zwrt.yml` | ZX279133 / master | 编译 ZWRT 固件（源码 `DenzelVincent/ZWRT` 的 `master`，目标平台 `zte/zx279133`，设备 Skyworth SK-D840N）；无源码分支输入，缓存 key 前缀 `zwrt`，`release` 开关控制是否建 Release | 手动触发 (`workflow_dispatch`) |
+| `build-zx279133-immortalwrt.yml` | ZX279133 / master | 编译 ZWRT 固件（源码 `DenzelVincent/ZWRT` 的 `master`，目标平台 `zte/zx279133`，设备 Skyworth SK-D840N）；无源码分支输入，缓存 key 前缀 `zwrt`，`release` 开关控制是否建 Release | 手动触发 (`workflow_dispatch`) |
 | `publish-feed-repos.yml` | AN7581 / master | 自建 feed 源的唯一发布入口：只编 AN7581 发布集里的 app 包并签名发布到 Pages，不产固件镜像；用于 app 打过新 tag、`add-feed-sources.sh` 的 pin 已跟上之后的单独发版 | 手动触发 (`workflow_dispatch`) |
 
 > `REPO_URL` 写死在各工作流的 `env` 段（AN758x 指向 PonWrt 源码仓库，MT7981 指向 hanwckf 的
