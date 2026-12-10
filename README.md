@@ -23,8 +23,8 @@
 
 ## 默认配置
 
-- **默认 LAN IP**: `10.0.0.1`（`set-firmware-defaults.sh` 改源码 `config_generate` 的兜底值，并通过源码根 `files/` overlay 注入一次性迁移脚本：保留配置升级时若 LAN IP 仍是出厂 `192.168.1.1/24` 会自动改为 `10.0.0.1/24`，自定义 IP 保持不动）
-- **默认 WAN**: `network.wan`（device `pon`，proto `pppoe`，`ipv6=auto`（netifd 动态生成 `wan_6`，不建静态段）、`keepalive=5 1`（断线重拨）、`norelease=1`（重启保持 IPv6 前缀）；不预置账号密码）；由 ZWRT 源码首次开机 `uci-defaults/20_zte-default-wan` 初始化，路由机型（board.json 已带 wan）与用户已有 wan 配置不动，保留配置升级也会一次性补建
+- **默认 LAN IP**: `10.0.0.1`（`set-firmware-defaults.sh` 改源码 `config_generate` 的兜底值；升级不勾「保留配置」时 `/etc/config/network` 每次重新生成，直接生效）
+- **默认 WAN**: `network.wan`（device `pon`，proto `pppoe`，`ipv6=auto`（netifd 动态生成 `wan_6`，不建静态段）、`keepalive=5 1`（断线重拨）、`norelease=1`（重启保持 IPv6 前缀）；不预置账号密码）；由 ZWRT 源码 `board.d/02_network` 依 DT 的 `pon` 节点声明成 `proto=none` 的 wan 桩（`board.json` 带上 wan，LuCI 端口状态因此原生显示 pon 卡片，且不会生成账号密码占位与静态 wan6），首次开机 `uci-defaults/20_zte-default-wan` 再把该桩落成 PPPoE；路由机型与用户已配置的 wan 不动
 - **包管理器**: APK（`/etc/apk/repositories.d/` 只含官方源；lucky/mosdns 属纯内置，不追加自建 Pages 源）
 - **编译内核**: Linux 7.3.7（源码 `target/linux/generic/kernel-7.3` 锁版本与哈希）
 - **默认主题**: Argon（由 `zwrt.config` 选中安装；首次开机 `uci-defaults/99-zx279133-theme` 把 `mediaurlbase` 设为 argon；Bootstrap/Design 仍保留在主题下拉框可选，源码默认包不动）
@@ -33,7 +33,7 @@
 
 ## 预装软件包
 
-平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`、`zte-core`、`luci-app-zte-pon`、`npu-qos`、`sqm-npu-policy` 等）由 zte target 的 `DEVICE_PACKAGES` 自动装配，无需手写；wireguard 组件按源码默认安装（本项目不裁剪、不使用，依赖留在镜像里）；源码设备包默认的 bootstrap/design 主题保留，Argon 由本配置选中安装，首次开机把 Argon 设为默认主题（不隐藏其它主题）。本分支增量如下：
+平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`、`zte-core`、`luci-app-zte-pon`、`npu-qos`、`sqm-npu-policy` 等）由 zte target 的 `DEVICE_PACKAGES` 自动装配，无需手写；wireguard 组件按源码默认安装（本项目不裁剪、不使用，依赖留在镜像里，状态页菜单入口由 ZWRT 源码的 `files/` overlay 覆盖为空 json 隐藏）；源码设备包默认的 bootstrap/design 主题保留，Argon 由本配置选中安装，首次开机把 Argon 设为默认主题（不隐藏其它主题）。本分支增量如下：
 
 | 软件包 | 说明 |
 | --- | --- |
@@ -73,19 +73,19 @@ README.md                          本文件
 
 ### `patch-feed-packages.sh`
 
-阶段：`./scripts/feeds install -a` 之后、`make defconfig` 之前（cwd = `openwrt/`）。四处改动：
+阶段：`./scripts/feeds install -a` 之后、`make defconfig` 之前（cwd = `openwrt/`）。三处改动：
 
 1. `mosdns` 的 `basic.js`：去掉 `ad_source` 默认值 `v2ray-geosite`（选项保留），并接入 `adblock-dns-aggregator` 聚合清单；
 2. `mosdns.uc`：广告源全空时自产兜底文件，避免 `adblock_set` 指到不存在的文件导致启动失败；
-3. `29_ports.js`：概览端口行改 flex 均分、卡片固定 150px（带 `!important`，对抗主题的 `:has()` 规则）；并把 WAN 的 L3 设备（PON 的 `pon`）补进端口卡片，内置交换机口之外的 PON 口也能看到收发状态；
-4. `luci-proto-wireguard` 的 `menu.d` json：删除状态页菜单入口；WireGuard 包与协议保留，只隐藏 UI。
+3. `29_ports.js`：概览端口行改 flex 均分、卡片固定 150px（带 `!important`，对抗主题的 `:has()` 规则）。
 
 不包含 AN7581 分支的 `form.js` 段（ZWRT 的 luci fork 上游已修，锚点不存在）与 `luci.upnp` 段（该 fork 的 UPnP 走 iptables 实现，fw4/nft 正则不适用）。
+WireGuard 菜单隐藏与端口状态里的 pon 卡片不在这里打，已改由 ZWRT 源码实现（`files/` overlay 覆盖菜单 json、`board.d` 声明 wan/pon）。
 
 ### `set-firmware-defaults.sh`
 
 阶段：`make defconfig` 之后、编译之前（cwd = `openwrt/`）。把源码 `config_generate` 里的默认 IP `192.168.1.1` 改成 `10.0.0.1`（改的是进 rootfs 的源码文件）。
-注意 25.x 的 `/etc/config/network` 只在**首次开机**（`/etc/board.json` 缺失）时由 preinit 的 `82_config_generate` 调 `config_generate` 生成；保留配置 sysupgrade 不会重生成，设备会沿用旧 IP，需要 `firstboot`/清配置或手工改 `network.lan.ipaddr`。
+注意 25.x 的 `/etc/config/network` 只在**首次开机**（`/etc/board.json` 缺失）时由 preinit 的 `82_config_generate` 调 `config_generate` 生成；保留配置 sysupgrade 不会重生成，设备会沿用旧 IP。本项目升级一律不勾「保留配置」，所以不需要保留配置升级的迁移脚本。
 
 ### `organize-firmware.sh`
 
@@ -131,7 +131,7 @@ make download -j8
 make -j$(nproc)
 ```
 
-产物在 `bin/targets/zte/zx279133/`。命令需在 Linux 环境（发行版依赖见工作流 "Install build dependencies" 步骤）；wireguard 与主题裁剪已落在 ZWRT 源码，无需额外补丁步骤；`add-feed-sources.sh` / `patch-feed-packages.sh` 必须按上面顺序执行（`feeds update` 会冲掉已打的 feed 补丁）。
+产物在 `bin/targets/zte/zx279133/`。命令需在 Linux 环境（发行版依赖见工作流 "Install build dependencies" 步骤）；WireGuard 菜单隐藏、端口状态的 pon 卡片与默认主题已落在 ZWRT 源码，无需额外补丁步骤；`add-feed-sources.sh` / `patch-feed-packages.sh` 必须按上面顺序执行（`feeds update` 会冲掉已打的 feed 补丁）。
 
 ## 刷机
 

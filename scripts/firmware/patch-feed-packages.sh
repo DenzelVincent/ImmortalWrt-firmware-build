@@ -1,7 +1,7 @@
 #!/bin/sh
 # 阶段: ./scripts/feeds install -a 之后、make defconfig 之前 (工作流步骤 "Install feeds" 末尾, cwd = openwrt/)
-# 用途: mosdns 广告源默认值/聚合清单定制、空广告源兜底、概览端口行样式，
-#       隐藏 WireGuard 状态页菜单（包与协议保留），并把 WAN 的 L3 设备（如 PON）纳入端口卡片
+# 用途: mosdns 广告源默认值/聚合清单定制、空广告源兜底、概览端口行样式
+#       (WireGuard 菜单隐藏与端口状态里的 pon 卡片已改由 ZWRT 源码实现, 不再在这里打)
 #
 # 落点: package/feeds/<feed>/<pkg> 只是 scripts/feeds 建的软链(ln -sf ../../../feeds/...), 补丁实际写进
 #       feeds/<name>/ 本体 -> 再跑一次 ./scripts/feeds update -a 就冲掉且不报错; 本地顺序固定 update -> install -> 本脚本
@@ -140,53 +140,4 @@ grep -qF 'width:150px!important' "$ports_js" || {
   exit 1
 }
 
-# WAN 的 L3 设备（PON 的 pon netdev）不在 luci.getBuiltinEthernetPorts 的内置口清单里，
-# 在 known_ports 排序前补一张卡片；路由机型若已在内置口里会按名字去重，不重复显示。
-if ! grep -qF '构建扩展: 把 WAN 的 L3 设备' "$ports_js"; then
-  grep -qF 'known_ports.sort(function(a, b) {' "$ports_js" || {
-    echo "::error::29_ports.js 没找到 known_ports 排序锚点（上游改了写法？），WAN 端口卡片未加入"
-    exit 1
-  }
-  ports_tmp=$(mktemp) || {
-    echo "::error::mktemp 失败，无法改写 29_ports.js"
-    exit 1
-  }
-  awk '
-    !done && index($0, "known_ports.sort(function(a, b) {") {
-      print "\t/* 构建扩展: 把 WAN 的 L3 设备(如 PON 的 pon netdev)也作为端口卡片展示 */"
-      print "\tlet wanDevName = uci.get(\"network\", \"wan\", \"device\");"
-      print "\tif (!wanDevName) {"
-      print "\t\tconst wanNet = (data[3] || []).find(function(n) { return n.getName() == \"wan\"; });"
-      print "\t\tif (wanNet && wanNet.getDevice())"
-      print "\t\t\twanDevName = wanNet.getDevice().getName();"
-      print "\t}"
-      print "\tif (wanDevName && !known_ports.some(function(p) { return p.netdev.getName() == wanDevName; }))"
-      print "\t\tknown_ports.push({ role: \"wan\", device: wanDevName, netdev: network.instantiateDevice(wanDevName) });"
-      print ""
-      done = 1
-    }
-    { print }
-  ' "$ports_js" > "$ports_tmp" && cat "$ports_tmp" > "$ports_js"
-  rm -f "$ports_tmp"
-fi
-
-grep -qF '构建扩展: 把 WAN 的 L3 设备' "$ports_js" || {
-  echo "::error::29_ports.js 的 WAN 端口卡片未写入"
-  exit 1
-}
-
-# ---------- 4) luci-proto-wireguard: 隐藏状态页菜单（协议包保留，仅去掉 UI 入口） ----------
-# 菜单项只由这个 menu.d json 注册；删掉后状态页入口消失，wireguard-tools/kmod 仍在。
-wg_menu=package/feeds/luci/luci-proto-wireguard/root/usr/share/luci/menu.d/luci-proto-wireguard.json
-if [ -f "$wg_menu" ]; then
-  rm -f "$wg_menu"
-else
-  echo "::warning::未找到 $wg_menu（上游已移动或去掉该菜单？），跳过隐藏"
-fi
-
-[ ! -e "$wg_menu" ] || {
-  echo "::error::luci-proto-wireguard 的菜单 json 仍在，WireGuard 入口未被隐藏"
-  exit 1
-}
-
-echo "feed 补丁完成: v2ray-geosite 默认值已移除, 聚合清单已入下拉框, 空广告源已有兜底, 端口行已改 flex 均分并含 WAN(pon) 卡片, WireGuard 菜单已隐藏"
+echo "feed 补丁完成: v2ray-geosite 默认值已移除, 聚合清单已入下拉框, 空广告源已有兜底, 端口行已改 flex 均分"
