@@ -154,6 +154,9 @@ ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`�
 > 每个 app 都配套简体中文语言包，按 `ZX279133` 分支固定 pin 的 luci 源实际命名 `luci-i18n-<app>-zh_Hans`
 > （不是 `zh-cn`；OpenClash 的翻译内嵌在主包）。`CONFIG_FEED_lucky=m` / `CONFIG_FEED_mosdns=m`
 > 让自建 feed 不进 `distfeeds.list`，但包仍随固件编译预装。
+>
+> WireGuard 协议包随源码默认安装，但其状态页菜单在构建期由 `patch-feed-packages.sh` 隐藏；
+> 概览「端口状态」会把 WAN 的 `pon` 设备也画成一张卡片（内置交换机口之外的 PON 口）。
 
 ## 支持的设备
 
