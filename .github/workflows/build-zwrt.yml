@@ -37,7 +37,7 @@ env:
   CONFIG_NAME: zwrt
   # 子目标（产物路径 bin/targets/zte/<子目标> 使用）
   SUBTARGET: zx279133
-  # 四个自定义脚本（scripts/firmware/）= 流程里的四个插入点，执行阶段见各行注释
+  # 四个自定义脚本（scripts/firmware/）= 流程里的插入点，执行阶段见各行注释
   # 1) ./scripts/feeds update -a 之前 —— 追加增量 feed 源（mosdns / lucky）
   SCRIPT_ADD_FEED_SOURCES: scripts/firmware/add-feed-sources.sh
   # 2) ./scripts/feeds install -a 之后 —— 修 mosdns 广告源默认值并定制端口行样式
@@ -229,12 +229,14 @@ jobs:
           echo "::error::CONFIG_CCACHE=y 没能进入 defconfig 结果, 检查 zwrt.config 里是否带 CONFIG_DEVEL=y"
           exit 1
         }
-        for pkg in luci-app-openclash luci-app-mosdns luci-app-lucky; do
+        for pkg in luci-app-openclash luci-app-mosdns luci-app-lucky luci-app-upnp luci-theme-argon; do
           grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || {
             echo "::error::预装包 ${pkg} 没有进入最终 .config, 检查 zwrt.config 与 feed 源"
             exit 1
           }
         done
+        # wireguard 与 bootstrap/design 属源码默认包, 刻意保留不裁剪;
+        # 默认主题由源码 uci-defaults/99-zx279133-theme 设为 Argon
         $GITHUB_WORKSPACE/$SCRIPT_SET_FIRMWARE_DEFAULTS
 
     # ----------------------------------------------------------
