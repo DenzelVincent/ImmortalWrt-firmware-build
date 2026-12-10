@@ -73,11 +73,12 @@ README.md                          本文件
 
 ### `patch-feed-packages.sh`
 
-阶段：`./scripts/feeds install -a` 之后、`make defconfig` 之前（cwd = `openwrt/`）。三处改动：
+阶段：`./scripts/feeds install -a` 之后、`make defconfig` 之前（cwd = `openwrt/`）。四处改动：
 
 1. `mosdns` 的 `basic.js`：去掉 `ad_source` 默认值 `v2ray-geosite`（选项保留），并接入 `adblock-dns-aggregator` 聚合清单；
 2. `mosdns.uc`：广告源全空时自产兜底文件，避免 `adblock_set` 指到不存在的文件导致启动失败；
-3. `29_ports.js`：概览端口行改 flex 均分、卡片固定 150px（带 `!important`，对抗主题的 `:has()` 规则）。
+3. `29_ports.js`：概览端口行改 flex 均分、卡片固定 150px（带 `!important`，对抗主题的 `:has()` 规则）；并把 WAN 的 L3 设备（PON 的 `pon`）补进端口卡片，内置交换机口之外的 PON 口也能看到收发状态；
+4. `luci-proto-wireguard` 的 `menu.d` json：删除状态页菜单入口；WireGuard 包与协议保留，只隐藏 UI。
 
 不包含 AN7581 分支的 `form.js` 段（ZWRT 的 luci fork 上游已修，锚点不存在）与 `luci.upnp` 段（该 fork 的 UPnP 走 iptables 实现，fw4/nft 正则不适用）。
 
