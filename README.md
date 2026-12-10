@@ -57,7 +57,7 @@
 ## 仓库结构
 
 ```
-.github/workflows/build-zwrt.yml   编译工作流（checkout 固定本分支 ref: ZX279133）
+.github/workflows/build-zx279133-immortalwrt.yml   编译工作流（checkout 固定本分支 ref: ZX279133）
 zwrt.config                        云编译种子配置（完整 .config 输入）
 scripts/firmware/                  工作流四个插入点脚本
 README.md                          本文件
@@ -94,7 +94,7 @@ README.md                          本文件
 
 ### 触发方式
 
-Actions 页面选 **Build ZWRT Firmware (ZX279133)** → Run workflow。输入开关（均默认关闭）：
+Actions 页面选 **Build ImmortalWrt Firmware (ZX279133)** → Run workflow。输入开关（均默认关闭）：
 
 | 输入 | 说明 |
 | --- | --- |
