@@ -56,7 +56,7 @@
 
 ## ZX279133 平台默认配置
 
-- **默认 LAN IP**: `10.0.0.1`（`ZX279133` 分支 `set-firmware-defaults.sh` 改源码 `config_generate`；25.x 只在**首次开机**（`/etc/board.json` 缺失）生成 `/etc/config/network` 时生效，保留配置升级沿用旧 IP，需 `firstboot` 或手工改 `network.lan.ipaddr`）
+- **默认 LAN IP**: `10.0.0.1`（`ZX279133` 分支 `set-firmware-defaults.sh` 改源码 `config_generate` 的兜底值，并通过源码根 `files/` overlay 注入一次性迁移脚本：保留配置升级时若 LAN IP 仍是出厂 `192.168.1.1/24` 会自动改为 `10.0.0.1/24`，自定义 IP 保持不动）
 - **默认 WAN**: `network.wan`（device `pon`，proto `pppoe`，`ipv6=auto`（netifd 动态生成 `wan_6`，不建静态段）、`keepalive=5 1`（断线重拨）、`norelease=1`（重启保持 IPv6 前缀）；不预置账号密码）；由 ZWRT 源码首次开机 `uci-defaults/20_zte-default-wan` 初始化，路由机型与用户已有 wan 配置不动，保留配置升级也会一次性补建
 - **包管理器**: APK，`/etc/apk/repositories.d/` 只含官方源（lucky/mosdns 属纯内置，设备端不追加自建 Pages 源、不需要签名私钥）
 - **编译内核**: Linux 7.3.7（ZWRT 源码 `kernel-7.3` 锁版本与哈希）
