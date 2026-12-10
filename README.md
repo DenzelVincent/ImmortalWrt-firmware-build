@@ -56,9 +56,12 @@
 
 ## ZX279133 平台默认配置
 
-- **默认 LAN IP**: `10.0.0.1`（`ZX279133` 分支 `set-firmware-defaults.sh` 改源码 `192.168.1.1`）
+- **默认 LAN IP**: `10.0.0.1`（`ZX279133` 分支 `set-firmware-defaults.sh` 改源码 `config_generate`；25.x 只在**首次开机**（`/etc/board.json` 缺失）生成 `/etc/config/network` 时生效，保留配置升级沿用旧 IP，需 `firstboot` 或手工改 `network.lan.ipaddr`）
+- **默认 WAN**: `network.wan`（device `pon`，proto `pppoe`，`ipv6=auto`（netifd 动态生成 `wan_6`，不建静态段）、`keepalive=5 1`（断线重拨）、`norelease=1`（重启保持 IPv6 前缀）；不预置账号密码）；由 ZWRT 源码首次开机 `uci-defaults/20_zte-default-wan` 初始化，路由机型与用户已有 wan 配置不动，保留配置升级也会一次性补建
 - **包管理器**: APK，`/etc/apk/repositories.d/` 只含官方源（lucky/mosdns 属纯内置，设备端不追加自建 Pages 源、不需要签名私钥）
 - **编译内核**: Linux 7.3.7（ZWRT 源码 `kernel-7.3` 锁版本与哈希）
+- **默认主题**: Argon（由 `zwrt.config` 选中安装；首次开机 `uci-defaults/99-zx279133-theme` 把 `mediaurlbase` 设为 argon；Bootstrap/Design 仍保留在主题下拉框可选，源码默认包不动）
+- **默认语言**: 简体中文（`luci.main.lang=zh_Hans`，首次开机写入；升级保留配置时会把旧镜像写入的 `zh_cn` 自动迁移）
 
 ## MT7981 平台预装插件
 
@@ -133,10 +136,11 @@ AN7581 XGS-PON 编译目标的插件清单如下，NPU 固件包为 `airoha-en75
 
 ## ZX279133 平台预装插件
 
-ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`、`zte-core`、`luci-app-zte-pon`、`npu-qos`、`sqm-npu-policy` 等）由 zte target 的 `DEVICE_PACKAGES` 自动装配；`ZX279133` 分支增量预装：
+ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`、`zte-core`、`luci-app-zte-pon`、`npu-qos`、`sqm-npu-policy` 等）由 zte target 的 `DEVICE_PACKAGES` 自动装配；wireguard 组件按源码默认安装（本项目不裁剪、不使用，依赖留在镜像里）；源码设备包默认的 bootstrap/design 主题保留，Argon 由本配置选中安装，首次开机把 Argon 设为默认主题（不隐藏其它主题）。`ZX279133` 分支增量预装：
 
 | 插件 | 说明 |
 |---|---|
+| `luci-theme-argon` | Argon 主题与配置界面（ZWRT 源码预装，出厂生效主题；上游 `PKG_PROVIDES=luci-app-argon-config`，无需单独的 `luci-app-argon-config` 包） |
 | `luci-app-openclash` | OpenClash 代理客户端（LuCI 界面，内核需首次启动后下载） |
 | `luci-app-mosdns` | MosDNS 分流 DNS（出厂关闭、监听 `5335`；由 `add-feed-sources.sh` 插入的 `mosdns` feed 提供，pin `dbdd91a…` = tag `v5.3.4-r15`） |
 | `luci-app-lucky` | Lucky 多合一工具（端口转发、DDNS、反向代理；由同一脚本追加的 `lucky` feed 提供，pin `b07f65c…`） |
@@ -145,6 +149,7 @@ ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`�
 | `luci-app-diskman` | 磁盘分区 / 格式化 / 挂载管理（含 btrfs-progs、lsblk） |
 | `luci-app-hd-idle` | USB 硬盘自动休眠 |
 | `luci-app-samba4` | Samba4 文件共享服务 |
+| `luci-app-upnp` | UPnP IGD/PCP/NAT-PMP 自动端口映射（守护进程 `miniupnpd` 来自 packages feed 的 `net/miniupnpd`，`rpcd-mod-ucode` 由源码树 `rpcd` 构建；该 fork 的 UPnP 状态页读 iptables `MINIUPNPD` 链，fw4 下映射生效但状态列表可能为空） |
 
 > 每个 app 都配套简体中文语言包，按 `ZX279133` 分支固定 pin 的 luci 源实际命名 `luci-i18n-<app>-zh_Hans`
 > （不是 `zh-cn`；OpenClash 的翻译内嵌在主包）。`CONFIG_FEED_lucky=m` / `CONFIG_FEED_mosdns=m`
@@ -200,7 +205,7 @@ ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`�
 | `zwrt.config`（在 `ZX279133` 分支根目录） | ZWRT 云编译种子配置（完整 `.config` 输入）。ZWRT 源码树没有能力基线 config，工作流直接把本文件复制为 `openwrt/.config`、追加 `CONFIG_CCACHE=y` 后 `make defconfig`（不做基线合并）；缓存 key 前缀 `zwrt` 并带源码分支段 `master`，同样带 `clean_dl_cache` / `clean_ccache` 两个清理开关；中文语言包按固定 pin 的 `zh_Hans` 命名 |
 | `add-feed-sources.sh` | feeds 更新**前**执行的钩子脚本 — 往 `feeds.conf.default` 追加本项目的增量 feed。feed 名只能用字母、数字、下划线，带连字符会让 `feeds update` 报语法错误。AN7581 分支当前插入 `mosdns` feed（`sbwml/luci-app-mosdns`，pin `dbdd91a…` = tag `v5.3.4-r15`）并追加 `lucky`（`gdy666/luci-app-lucky`，pin `b07f65c…`）与 `airoha_npu`（`DenzelVincent/luci-app-airoha-npu`，pin `b24b50a…` = tag `v1.2.1`），均 `grep` 判重；MT7981 分支只追加 `lucky`（同一条 pin）。一律锁完整 commit sha、不锁 tag：`scripts/feeds` 的 `init_commit` 是 `clone --depth 1` → `fetch --depth=1 origin '<ref>'` → `checkout '<ref>'`，末步按**名字**检出，浅克隆只有在该 ref 正好指向被克隆的那个 commit 时才有 `refs/tags/<ref>`，非 tip 的 tag 一律 `pathspec ... did not match` 并让整个步骤退出非 0；sha 按对象取、按对象检出，与 tip 位置无关。脚本末尾断言每条 ref 都是 40 位十六进制；本地换 pin 要先删 `feeds/<name>/`（带 `^ref` 的 feed 在 `scripts/feeds` 里是"给了 ref 就不 update"）；连字符限制只约束 feed 名，`^<ref>` 段里的 `-` 不受影响。**`mosdns` 必须用 `sed` 插到 `src-git packages` 之前而非追加** —— `immortalwrt/packages` 里也有 `net/mosdns`，而 `scripts/feeds` 的 `install_src` 对同名包只认第一个声明的 feed，行序反了会装成官方那份，脚本插完立刻断言行序。源码仓库只保留默认 feed，增量 feed 一律在本脚本增删；也不写回源码仓库。 |
 | `build-feed-packages.sh` | `make defconfig` **后**、`make package/index` **前**执行的钩子脚本（仅 `publish-feed-repos.yml`） — 从出厂 `customfeeds.list` 取 feed 名，再到 `tmp/.packagedeps` 里取这些 feed 下被 `.config` 选中的包路径，拼成 `make package/<路径>/compile` 目标；不编内核、不组装镜像，但工具链与依赖省不掉。空集合、feed 目录不存在都硬失败 |
-| `set-firmware-defaults.sh` | `make defconfig` **后**、编译**前**执行的钩子脚本 — 用 `sed` 改源码树里会被装进 rootfs 的文件，即固件的出厂默认值（恢复出厂和 `sysupgrade -n` 后仍是这里的值）。AN758x 编译目标共用一份，改动对所有产出生效；MT7981 与 AN7581 两分支都把默认 LAN IP 改成 `10.0.0.1` |
+| `set-firmware-defaults.sh` | `make defconfig` **后**、编译**前**执行的钩子脚本 — 用 `sed` 改源码树里会被装进 rootfs 的文件，即固件的出厂默认值（仅**首次开机**生成 `/etc/config/network` 时生效，保留配置升级沿用旧值）。AN758x 编译目标共用一份，改动对所有产出生效；MT7981、AN7581 与 ZX279133 三支都把默认 LAN IP 改成 `10.0.0.1` |
 | `publish-feed-repos.sh` | 编译**完成后**、上传 Pages **前**执行的钩子脚本 — 逐条解析 ponwrt 源码树 `files/etc/apk/repositories.d/customfeeds.list` 里的 `<arch>/<feed>`，把已签名的仓库拷成 `feed-site/`；清单里任何一条本次没产出就失败（Pages 整站替换）。索引与签名由构建系统的 `index` 目标用固件同一把私钥完成，本脚本只搬运，由 `publish-feed-repos.yml` 调用 |
 | `feeds.conf.default` | （可选）覆盖默认 feeds 软件源 |
 | `files/` | **不在本仓库**：出厂 overlay 归各源码仓库自己的 `files/`（AN7581 在 PonWrt 的 master 与 bugfix 两分支），rootfs 生成时覆盖同名文件。`files/etc/apk/repositories.d/customfeeds.list` 同时是设备端出厂源清单与 CI 发布清单（单一事实来源）。原先本仓库也有一份、工作流用 `mv files openwrt/files` 搬进去，但源码树已有 `files/` 时 `mv` 会嵌套成 `openwrt/files/files/…` 而不是合并，故所有权归一后那行 `mv` 与本仓库的 `files/` 一并删除 |
