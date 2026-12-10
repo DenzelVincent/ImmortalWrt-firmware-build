@@ -23,17 +23,21 @@
 
 ## 默认配置
 
-- **默认 LAN IP**: `10.0.0.1`（`set-firmware-defaults.sh` 把源码默认 `192.168.1.1` 改掉）
+- **默认 LAN IP**: `10.0.0.1`（`set-firmware-defaults.sh` 改源码 `config_generate`；注意 25.x 只在**首次开机**（`/etc/board.json` 缺失）生成 `/etc/config/network` 时生效，保留配置升级会沿用旧 IP，需 `firstboot` 或 `uci set network.lan.ipaddr` 才会变）
+- **默认 WAN**: `network.wan`（device `pon`，proto `pppoe`，`ipv6=auto`（netifd 动态生成 `wan_6`，不建静态段）、`keepalive=5 1`（断线重拨）、`norelease=1`（重启保持 IPv6 前缀）；不预置账号密码）；由 ZWRT 源码首次开机 `uci-defaults/20_zte-default-wan` 初始化，路由机型（board.json 已带 wan）与用户已有 wan 配置不动，保留配置升级也会一次性补建
 - **包管理器**: APK（`/etc/apk/repositories.d/` 只含官方源；lucky/mosdns 属纯内置，不追加自建 Pages 源）
 - **编译内核**: Linux 7.3.7（源码 `target/linux/generic/kernel-7.3` 锁版本与哈希）
+- **默认主题**: Argon（由 `zwrt.config` 选中安装；首次开机 `uci-defaults/99-zx279133-theme` 把 `mediaurlbase` 设为 argon；Bootstrap/Design 仍保留在主题下拉框可选，源码默认包不动）
+- **默认语言**: 简体中文（`luci.main.lang=zh_Hans`，首次开机写入；升级保留配置时会把旧镜像写入的 `zh_cn` 自动迁移）
 - **LuCI 中文语言包**: 本项目全部 luci 源（含 mosdns/lucky feed）在固定 pin 下用 `zh_Hans` 语言目录，预装包按 `luci-i18n-*-zh_Hans` 命名（不是 `zh-cn`）；OpenClash 的中文翻译内嵌在主包
 
 ## 预装软件包
 
-平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`、`zte-core`、`luci-app-zte-pon`、`npu-qos`、`sqm-npu-policy` 等）由 zte target 的 `DEVICE_PACKAGES` 自动装配，无需手写；本分支增量如下：
+平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`、`zte-core`、`luci-app-zte-pon`、`npu-qos`、`sqm-npu-policy` 等）由 zte target 的 `DEVICE_PACKAGES` 自动装配，无需手写；wireguard 组件按源码默认安装（本项目不裁剪、不使用，依赖留在镜像里）；源码设备包默认的 bootstrap/design 主题保留，Argon 由本配置选中安装，首次开机把 Argon 设为默认主题（不隐藏其它主题）。本分支增量如下：
 
 | 软件包 | 说明 |
 | --- | --- |
+| `luci-theme-argon`（源码预装）+ `luci-i18n-argon-config-zh_Hans` | Argon 主题与配置界面（出厂生效主题；上游 `PKG_PROVIDES=luci-app-argon-config`，无需单独的 `luci-app-argon-config` 包） |
 | `luci-app-openclash` | OpenClash 代理客户端（LuCI 界面，内核需首次启动后下载） |
 | `luci-app-mosdns` + `luci-i18n-mosdns-zh_Hans` | MosDNS 分流 DNS（国内外域名分流、广告拦截、查询日志；出厂关闭，监听 `5335`，不占 53 端口） |
 | `luci-app-lucky` + `luci-i18n-lucky-zh_Hans` | Lucky 多合一工具（端口转发、DDNS、反向代理） |
@@ -42,6 +46,7 @@
 | `luci-app-diskman` + `luci-i18n-diskman-zh_Hans`（含 btrfs-progs、lsblk） | 磁盘分区 / 格式化 / 挂载管理（SK-D840N 有双 USB，直接进基础层） |
 | `luci-app-hd-idle` + `luci-i18n-hd-idle-zh_Hans` | USB 硬盘自动休眠 |
 | `luci-app-samba4` + `luci-i18n-samba4-zh_Hans` | Samba4 文件共享服务 |
+| `luci-app-upnp` + `luci-i18n-upnp-zh_Hans` | UPnP IGD/PCP/NAT-PMP 自动端口映射（守护进程 `miniupnpd` 来自 packages feed 的 `net/miniupnpd`，`rpcd-mod-ucode` 由源码树 `rpcd` 构建，由 DEPENDS 自动补全） |
 | `luci-i18n-base-zh_Hans` / `luci-i18n-firewall-zh_Hans` | LuCI 基础界面与防火墙界面的简体中文翻译 |
 
 > `luci-app-mosdns` 由 `add-feed-sources.sh` 插入的 `mosdns` feed（pin `dbdd91a…` = tag `v5.3.4-r15`）提供，
@@ -78,7 +83,8 @@ README.md                          本文件
 
 ### `set-firmware-defaults.sh`
 
-阶段：`make defconfig` 之后、编译之前（cwd = `openwrt/`）。把源码 `config_generate` 里的默认 IP `192.168.1.1` 改成 `10.0.0.1`，改的是进 rootfs 的源码文件，恢复出厂后仍生效。
+阶段：`make defconfig` 之后、编译之前（cwd = `openwrt/`）。把源码 `config_generate` 里的默认 IP `192.168.1.1` 改成 `10.0.0.1`（改的是进 rootfs 的源码文件）。
+注意 25.x 的 `/etc/config/network` 只在**首次开机**（`/etc/board.json` 缺失）时由 preinit 的 `82_config_generate` 调 `config_generate` 生成；保留配置 sysupgrade 不会重生成，设备会沿用旧 IP，需要 `firstboot`/清配置或手工改 `network.lan.ipaddr`。
 
 ### `organize-firmware.sh`
 
@@ -124,7 +130,7 @@ make download -j8
 make -j$(nproc)
 ```
 
-产物在 `bin/targets/zte/zx279133/`。命令需在 Linux 环境（发行版依赖见工作流 "Install build dependencies" 步骤）；`add-feed-sources.sh` / `patch-feed-packages.sh` 必须按上面顺序执行，`feeds update` 会冲掉已打的 feed 补丁。
+产物在 `bin/targets/zte/zx279133/`。命令需在 Linux 环境（发行版依赖见工作流 "Install build dependencies" 步骤）；wireguard 与主题裁剪已落在 ZWRT 源码，无需额外补丁步骤；`add-feed-sources.sh` / `patch-feed-packages.sh` 必须按上面顺序执行（`feeds update` 会冲掉已打的 feed 补丁）。
 
 ## 刷机
 
