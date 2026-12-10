@@ -56,8 +56,8 @@
 
 ## ZX279133 平台默认配置
 
-- **默认 LAN IP**: `10.0.0.1`（`ZX279133` 分支 `set-firmware-defaults.sh` 改源码 `config_generate` 的兜底值，并通过源码根 `files/` overlay 注入一次性迁移脚本：保留配置升级时若 LAN IP 仍是出厂 `192.168.1.1/24` 会自动改为 `10.0.0.1/24`，自定义 IP 保持不动）
-- **默认 WAN**: `network.wan`（device `pon`，proto `pppoe`，`ipv6=auto`（netifd 动态生成 `wan_6`，不建静态段）、`keepalive=5 1`（断线重拨）、`norelease=1`（重启保持 IPv6 前缀）；不预置账号密码）；由 ZWRT 源码首次开机 `uci-defaults/20_zte-default-wan` 初始化，路由机型与用户已有 wan 配置不动，保留配置升级也会一次性补建
+- **默认 LAN IP**: `10.0.0.1`（`ZX279133` 分支 `set-firmware-defaults.sh` 改源码 `config_generate` 的兜底值；升级不勾「保留配置」时 `/etc/config/network` 每次重新生成，直接生效）
+- **默认 WAN**: `network.wan`（device `pon`，proto `pppoe`，`ipv6=auto`（netifd 动态生成 `wan_6`，不建静态段）、`keepalive=5 1`（断线重拨）、`norelease=1`（重启保持 IPv6 前缀）；不预置账号密码）；由 ZWRT 源码 `board.d/02_network` 依 DT 的 `pon` 节点声明成 `proto=none` 的 wan 桩（不生成账号密码占位与静态 wan6），首次开机 `uci-defaults/20_zte-default-wan` 再落成 PPPoE；路由机型与用户已配置的 wan 不动
 - **包管理器**: APK，`/etc/apk/repositories.d/` 只含官方源（lucky/mosdns 属纯内置，设备端不追加自建 Pages 源、不需要签名私钥）
 - **编译内核**: Linux 7.3.7（ZWRT 源码 `kernel-7.3` 锁版本与哈希）
 - **默认主题**: Argon（由 `zwrt.config` 选中安装；首次开机 `uci-defaults/99-zx279133-theme` 把 `mediaurlbase` 设为 argon；Bootstrap/Design 仍保留在主题下拉框可选，源码默认包不动）
@@ -136,7 +136,7 @@ AN7581 XGS-PON 编译目标的插件清单如下，NPU 固件包为 `airoha-en75
 
 ## ZX279133 平台预装插件
 
-ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`、`zte-core`、`luci-app-zte-pon`、`npu-qos`、`sqm-npu-policy` 等）由 zte target 的 `DEVICE_PACKAGES` 自动装配；wireguard 组件按源码默认安装（本项目不裁剪、不使用，依赖留在镜像里）；源码设备包默认的 bootstrap/design 主题保留，Argon 由本配置选中安装，首次开机把 Argon 设为默认主题（不隐藏其它主题）。`ZX279133` 分支增量预装：
+ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`、`zte-core`、`luci-app-zte-pon`、`npu-qos`、`sqm-npu-policy` 等）由 zte target 的 `DEVICE_PACKAGES` 自动装配；wireguard 组件按源码默认安装（本项目不裁剪、不使用，依赖留在镜像里，状态页菜单入口由 ZWRT 源码的 `files/` overlay 覆盖为空 json 隐藏）；源码设备包默认的 bootstrap/design 主题保留，Argon 由本配置选中安装，首次开机把 Argon 设为默认主题（不隐藏其它主题）。`ZX279133` 分支增量预装：
 
 | 插件 | 说明 |
 |---|---|
@@ -155,8 +155,8 @@ ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`�
 > （不是 `zh-cn`；OpenClash 的翻译内嵌在主包）。`CONFIG_FEED_lucky=m` / `CONFIG_FEED_mosdns=m`
 > 让自建 feed 不进 `distfeeds.list`，但包仍随固件编译预装。
 >
-> WireGuard 协议包随源码默认安装，但其状态页菜单在构建期由 `patch-feed-packages.sh` 隐藏；
-> 概览「端口状态」会把 WAN 的 `pon` 设备也画成一张卡片（内置交换机口之外的 PON 口）。
+> WireGuard 协议包随源码默认安装，但其状态页菜单由 ZWRT 源码的 `files/` overlay（覆盖成空 json）隐藏；
+> 概览「端口状态」的 `pon` 卡片同样由源码实现：`board.d/02_network` 依 DT 的 `pon` 节点声明 `proto=none` 的 wan，`board.json` 带上后 LuCI 原生枚举出该口。
 
 ## 支持的设备
 
