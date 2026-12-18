@@ -182,8 +182,8 @@ ZWRT 目标的平台驱动与必装组件（`kmod-zte-npu`、`kmod-zte-npu-pon`�
 | AN7583 | Nokia XG-040G-MF | `nokia_xg-040g-mf`、`nokia_xg-040g-mf-ubi` | `bosa`、`ri` |
 
 > 上表是 PonWrt 平台支持的完整设备清单；`AN7581` 分支当前只提供 AN7581 XGS-PON 一个编译目标，
-> 一趟同时产出 Nokia XG-040G-MD 与 FiberHome HG5382A 两台设备的镜像，artifact 按设备各出一个包，Release 也按设备各出一个。
-> HG5382A 无 USB 口：存储类 app 全局降 `=m` 移出基础层，由 Nokia 那个 profile 的包列表拉回。
+> 一趟只产出 Nokia XG-040G-MD 的镜像，artifact 与 Release 也按该设备各出一个。
+> 存储类 app 全局 `=m` 移出基础层，由该 profile 的包列表拉回。
 > 不含 AN7583 编译目标，`configs/an7583.config` 仅作参考。
 
 ### ZX279133 平台 - 固件 (ImmortalWrt)
