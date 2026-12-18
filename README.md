@@ -2,7 +2,7 @@
 
 > 源码：[ImmortalWrt](https://github.com/DenzelVincent/ponwrt) | 基于 [ImmortalWrt](https://github.com/immortalwrt/immortalwrt)
 
-本仓库用 GitHub Actions 云编译 Airoha AN758x 平台的光猫固件。本分支当前只有一个编译目标（AN7581 XGS-PON），一份工作流和一份设备配置文件，一趟同时产出 Nokia XG-040G-MD 与 FiberHome HG5382A 两台设备的镜像。
+本仓库用 GitHub Actions 云编译 Airoha AN758x 平台的光猫固件。本分支当前只有一个编译目标（AN7581 XGS-PON），一份工作流和一份设备配置文件，一趟产出 Nokia XG-040G-MD 的镜像。
 
 ## 免责声明
 
@@ -20,7 +20,7 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 
 | 工作流 | 目标设备 | 源码分支 (`REPO_BRANCH`) | 个性化增量 (`CONFIG_FILE`) | 缓存前缀 (`CONFIG_NAME`) | Profile (`SUBTARGET`) |
 | --- | --- | --- | --- | --- | --- |
-| `build-an7581-immortalwrt.yml` | Nokia XG-040G-MD + FiberHome HG5382A | `master` | `an7581.config` | `an7581` | `an7581` |
+| `build-an7581-immortalwrt.yml` | Nokia XG-040G-MD | `master` | `an7581.config` | `an7581` | `an7581` |
 
 > `REPO_BRANCH` 指向 PonWrt 源码仓库的分支（当前为 `master`）。源码分支写死在工作流的 `env` 段，不由本仓库分支名推导。
 >
@@ -48,18 +48,16 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 | AN7581 | ZNXT ZN515XG-D | `znxt_zn515xg-d` | `reservearea` |
 | AN7583 | Nokia XG-040G-MF | `nokia_xg-040g-mf`、`nokia_xg-040g-mf-ubi` | `bosa`、`ri` |
 
-云编译配置开启 `nokia_xg-040g-md-ubi` 与 `fiberhome_hg5382a` 两台设备：基线只开 XG-040G-MD，
-HG5382A 由本仓库增量补开（`device_label` 与 upload 步骤已登记）。上表是平台支持的完整设备清单：
-AN7583 那行只说明 PonWrt 平台支持该设备，本分支不含 AN7583 编译目标（`configs/an7583.config` 仅作参考）。
+云编译配置只开启 `nokia_xg-040g-md-ubi` 一台设备（基线默认只开它，增量顶部显式写出启用行与包列表）。
+上表是平台支持的完整设备清单：AN7583 那行只说明 PonWrt 平台支持该设备，本分支不含 AN7583 编译目标
+（`configs/an7583.config` 仅作参考）。
 
-设备级软件包差异写在 `CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_<设备>` 里，不改全局 `=y`；
-两台设备的启用与拉回字符串都显式写在增量顶部（基线默认只开 XG-040G-MD）。原因是 `CONFIG_TARGET_PER_DEVICE_ROOTFS` 的基础层装着**所有**
-`=y` 包，每台设备都先拿到这一层，设备层只做加减；`=m` 的包编出来但不进基础层，只有某台设备的包列表拉它才装。
-HG5382A 无 USB 口，所以存储类 app（`luci-app-samba4` / `luci-app-diskman` / `luci-app-hd-idle` 及各自语言包）
-全局降 `=m`，只由 Nokia 那个 profile 的包列表拉回；依赖闭包由设备层 `apk add` 从本地完整包仓库自动补齐，
-不需要手写。反过来给 HG5382A 写减号列表是错的：`apk del` 不删孤儿依赖，减完仍会留下 samba4 的依赖包。
-USB 内核模块与文件系统模块本来就是 `=m`，且 HG5382A 的 `DEVICE_PACKAGES` 不含它们、设备树里 USB 节点也是
-`disabled`，无需额外处理。
+设备级软件包差异写在 `CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_<设备>` 里，不改全局 `=y`。
+原因是 `CONFIG_TARGET_PER_DEVICE_ROOTFS` 的基础层装着**所有** `=y` 包，每台设备都先拿到这一层，
+设备层只做加减；`=m` 的包编出来但不进基础层，只有某台设备的包列表拉它才装。存储类 app
+（`luci-app-samba4` / `luci-app-diskman` / `luci-app-hd-idle` 及各自语言包）因此保持 `=m`，
+由 XG-040G-MD 的 profile 包列表拉回；依赖闭包由设备层 `apk add` 从本地完整包仓库自动补齐，不需要手写。
+给某台设备减包不能靠写减号列表：`apk del` 不删孤儿依赖，减完仍会留下依赖包。
 
 ## 默认配置
 

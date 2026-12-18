@@ -20,7 +20,6 @@ fi
 device_label() {
   case "$1" in
     nokia_xg-040g-md-ubi) echo "XG-040G-MD" ;;
-    fiberhome_hg5382a)    echo "HG5382A" ;;
     *) return 1 ;;
   esac
 }

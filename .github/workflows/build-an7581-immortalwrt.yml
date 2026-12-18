@@ -1,6 +1,6 @@
 # ============================================================
 # ImmortalWrt 固件编译工作流 (AN7581 XGS-PON)
-# 目标设备: Nokia XG-040G-MD + FiberHome HG5382A (Airoha AN7581)
+# 目标设备: Nokia XG-040G-MD (Airoha AN7581)
 # 源码来源: https://github.com/DenzelVincent/ponwrt.git (分支运行时可选: master 基线 / bugfix 修复验证)
 # 触发方式: 手动触发 (workflow_dispatch)
 # ============================================================
@@ -318,13 +318,6 @@ jobs:
       with:
         name: ImmortalWrt_${{ steps.version.outputs.fw_version }}_XG-040G-MD${{ steps.compile.outputs.file_date }}
         path: release/XG-040G-MD
-
-    - name: Upload firmware HG5382A
-      uses: actions/upload-artifact@main
-      if: steps.organize.outputs.status == 'success' && hashFiles('release/HG5382A/*') != '' && !cancelled()
-      with:
-        name: ImmortalWrt_${{ steps.version.outputs.fw_version }}_HG5382A${{ steps.compile.outputs.file_date }}
-        path: release/HG5382A
 
   # ------------------------------------------------------------
   # Release 发布 job：按设备各建一个 Release，并清理旧 runs / Releases
