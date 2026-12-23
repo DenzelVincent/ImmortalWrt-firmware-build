@@ -24,7 +24,8 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 
 > `REPO_BRANCH` 指向 PonWrt 源码仓库的分支（当前为 `master`）。源码分支写死在工作流的 `env` 段，不由本仓库分支名推导。
 >
-> `CONFIG_NAME` 是缓存 key 的前缀：key 与恢复键都形如 `CONFIG_NAME-dl-…` / `CONFIG_NAME-ccache-…`，
+> `CONFIG_NAME` 是缓存 key 的前缀：key 形如 `CONFIG_NAME-REPO_BRANCH-{dl,ccache}-<源码 SHA>-<配置哈希>`，
+> 恢复键按 `CONFIG_NAME-REPO_BRANCH-{dl,ccache}-<源码 SHA>-` → `CONFIG_NAME-REPO_BRANCH-{dl,ccache}-` 逐级回退；
 > 新增编译目标时各前缀必须互不相同，才不会恢复到彼此的缓存。
 >
 > 同一目标还有一个 `publish-feed-repos.yml`（只编 app 并发布自建源，不产镜像），它的
@@ -173,8 +174,8 @@ ImmortalWrt 是一个用于研究和开发的开源光猫固件项目。
 > 工作流执行 `openwrt/scripts/kconfig.pl + openwrt/an7581.config an7581.config > openwrt/.config`（后者覆盖前者），
 > 再追加 `CONFIG_CCACHE=y`、`make defconfig` 展开。`configs/` 下的同名文件只是上游参考，不参与编译。
 >
-> 缓存 key 的 `hashFiles` 同时哈希两份配置（含源码树路径 `openwrt/an7581.config`），任何一份变化都会换 key；
-> 按 GitHub 规定哈希参数只能是字面量，所以两份文件名都写死在工作流里。
+> 缓存 key 同时包含源码 SHA（克隆步骤输出 `src_sha`）与 `hashFiles` 的两份配置哈希（含源码树路径 `openwrt/an7581.config`），
+> 源码或配置任何一项变化都会换 key；按 GitHub 规定哈希参数只能是字面量，所以两份文件名都写死在工作流里。
 >
 > 本仓库根目录**不放** `feeds.conf.default`（工作流留着 `[ -e ]` 覆盖入口，按需自建）。
 > 出厂 overlay 归 ponwrt 源码树的 `files/`，本仓库不持有：两份 overlay 相撞时 `mv` 会把源目录嵌进目标而不是合并。
@@ -350,7 +351,7 @@ openssl ec -in private-key.pem -pubout -out public-key.pem
 2. 检出本仓库配置文件与脚本
 3. 安装编译依赖工具链
 4. 按工作流 `env.REPO_BRANCH` 克隆 ImmortalWrt 源码到 `/srcdir` (更大磁盘)
-5. 缓存 `dl/` 下载目录与 `openwrt/.ccache`（默认启用；key = 工作流 env 里的 `CONFIG_NAME` + `-dl-`/`-ccache-` + 配置内容哈希；`CONFIG_NAME` 与 `CONFIG_FILE` 成对定义，清理开关见下方"触发方式"）
+5. 缓存 `dl/` 下载目录与 `openwrt/.ccache`（默认启用；key = 工作流 env 里的 `CONFIG_NAME` + `-dl-`/`-ccache-` + 源码 SHA + 配置内容哈希；`CONFIG_NAME` 与 `CONFIG_FILE` 成对定义，清理开关见下方"触发方式"）
 6. 加载 feeds 源（本仓库不带 `feeds.conf.default`，用源码分支自带的那份），执行 `add-feed-sources.sh`
 7. 更新并安装 feeds；装完后执行 `patch-feed-packages.sh` 修 feed 包里的 LuCI 表单缺陷（必须排在 install 之后，`feeds update` 会把补丁冲掉）
 8. 还原 APK 仓库签名私钥（Secret `PONWRT_APK_PRIVATE_KEY` 必填，缺失或格式非法直接失败：镜像 `/etc/apk/keys/` 里的公钥必须认自建源的签名，生成方式见上方"签名密钥"）
@@ -369,7 +370,7 @@ openssl ec -in private-key.pem -pubout -out public-key.pem
 
 `publish-feed-repos.yml`（自建源的唯一发布入口，只编 app 并发布、不产镜像）：
 
-1. 步骤 1–7 与上面完全相同（本工作流固定 master、不接受分支输入；同一份 `an7581.config`，cache key 同样带分支段，故与固件工作流选 master 时共用缓存）
+1. 步骤 1–7 与上面完全相同（本工作流固定 master、不接受分支输入；同一份 `an7581.config`，cache key 同样带源码 SHA 与分支段，故与固件工作流选 master 时共用缓存）
 2. 还原签名私钥（同样必填）：私钥缺失时构建系统会自己 `ecparam -genkey` 造一把随机的，
    索引照签、步骤照绿，但固件里的公钥不认它
 3. 合并能力基线与增量 → `make defconfig`（不跑 `set-firmware-defaults.sh`：那是镜像的出厂默认值；overlay 由源码树 `files/` 自带，本工作流不产镜像也用不到）
@@ -382,7 +383,7 @@ openssl ec -in private-key.pem -pubout -out public-key.pem
 
 在 GitHub Actions 页面左侧**先选工作流**，再点 "Run workflow"，按需勾选开关：
 
-两个工作流共有的缓存开关（key 都带源码分支段；发布工作流固定 `master`，故固件工作流选 `master` 时两者逐字相同、命中同一份缓存条目）：
+两个工作流共有的缓存开关（key 都带源码分支段、源码 SHA 与配置哈希；发布工作流固定 `master`，故固件工作流选 `master` 时两者逐字相同、命中同一份缓存条目；GitHub Actions 缓存按触发分支作用域保存，请固定从同一分支触发以稳定复用）：
 
 - `clean_dl_cache` — 先清空 `dl/` 下载缓存再编译。改了某个 package 的源码版本或下载地址
   （Makefile 里的 `PKG_VERSION` / `PKG_SOURCE_VERSION` / `PKG_SOURCE_URL`）而缓存里仍是同名旧包时
@@ -425,7 +426,7 @@ commit sha 写进 `add-feed-sources.sh` 的 pin 并提交 → 再跑这条工作
 - 改默认 IP、DHCP 等参数改 `set-firmware-defaults.sh`，注意它对所有产出生效
 - 要修 feed 包源码里的上游缺陷（不是出厂值，是 LuCI 页面行为本身）改 `patch-feed-packages.sh`，两个工作流都会跑它
 - 换源码分支只改对应工作流 `env` 段的 `REPO_BRANCH`，本仓库的分支名不参与推导
-- 新增编译目标：复制一份工作流，改 `name:`、`REPO_BRANCH`、`CONFIG_FILE`、`CONFIG_NAME`、`SUBTARGET`，以及两处 cache key 里 `hashFiles` 的配置文件名（含源码基线路径；`CONFIG_NAME` 必须与现有各前缀互不为前缀）
+- 新增编译目标：复制一份工作流，改 `name:`、`REPO_BRANCH`、`CONFIG_FILE`、`CONFIG_NAME`、`SUBTARGET`，以及两处 cache key 里 `hashFiles` 的配置文件名（含源码基线路径；源码 SHA 段沿用 `steps.version.outputs.src_sha`，`CONFIG_NAME` 必须与现有各前缀互不为前缀）
 
 ## 本地编译
 

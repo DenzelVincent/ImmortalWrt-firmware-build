@@ -144,6 +144,8 @@ jobs:
 
     # ----------------------------------------------------------
     # 步骤 5: 缓存 dl/（源码包）与 openwrt/.ccache（编译对象），Clear 排在同层 Cache 之前
+    # key 带源码 SHA + 配置哈希：源码或配置变化都会换 key，命中前缀回退到最近缓存，
+    # 构建成功后保存新缓存，避免配置不变时 exact key 命中后不再保存新下载/新 ccache 对象
     # ----------------------------------------------------------
     - name: Clear dl cache
       if: ${{ inputs.clean_dl_cache }}
@@ -164,8 +166,9 @@ jobs:
       uses: actions/cache@v4
       with:
         path: openwrt/dl
-        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ steps.version.outputs.src_sha }}-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
         restore-keys: |
+          ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ steps.version.outputs.src_sha }}-
           ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-
 
     - name: Clear ccache
@@ -187,8 +190,9 @@ jobs:
       uses: actions/cache@v4
       with:
         path: openwrt/.ccache
-        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ steps.version.outputs.src_sha }}-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
         restore-keys: |
+          ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ steps.version.outputs.src_sha }}-
           ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-
 
     # ----------------------------------------------------------

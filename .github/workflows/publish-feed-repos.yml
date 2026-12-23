@@ -97,12 +97,14 @@ jobs:
     # 步骤 4: 克隆源码到 /srcdir（磁盘更大），软链接回工作区
     # ----------------------------------------------------------
     - name: Clone source code
+      id: version
       working-directory: /srcdir
       run: |
         echo "Free space:"
         df -hT $PWD
         git clone --depth 1 $REPO_URL -b $REPO_BRANCH openwrt
         ln -sf /srcdir/openwrt $GITHUB_WORKSPACE/openwrt
+        echo "src_sha=$(git -C openwrt rev-parse HEAD)" >> $GITHUB_OUTPUT
 
     # ----------------------------------------------------------
     # 步骤 5: 缓存 dl/ 与 openwrt/.ccache（key 与固件工作流相同，两趟共用），Clear 排在 Cache 之前
@@ -126,8 +128,9 @@ jobs:
       uses: actions/cache@v4
       with:
         path: openwrt/dl
-        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ steps.version.outputs.src_sha }}-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
         restore-keys: |
+          ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-${{ steps.version.outputs.src_sha }}-
           ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-dl-
 
     - name: Clear ccache
@@ -149,8 +152,9 @@ jobs:
       uses: actions/cache@v4
       with:
         path: openwrt/.ccache
-        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
+        key: ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ steps.version.outputs.src_sha }}-${{ hashFiles('feeds.conf.default', 'an7581.config', 'openwrt/an7581.config') }}
         restore-keys: |
+          ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-${{ steps.version.outputs.src_sha }}-
           ${{ env.CONFIG_NAME }}-${{ env.REPO_BRANCH }}-ccache-
 
     # ----------------------------------------------------------
