@@ -13,3 +13,13 @@ tmp/
 
 # APK 签名私钥的本地副本，不入库（Secret 值由它填）
 secretKeys/
+
+# AI 助手项目记忆（本地维护，不入库）
+/AGENTS.md
+/.agents/
+
+# IDE 与工具缓存（本地生成，不入库）
+.vs/
+.pytest_cache/
+__pycache__/
+*.pyc
